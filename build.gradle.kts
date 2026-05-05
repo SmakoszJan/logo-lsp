@@ -1,5 +1,6 @@
 plugins {
     kotlin("jvm") version "2.3.20"
+    application
 }
 
 group = "org.smakosz"
@@ -17,6 +18,14 @@ kotlin {
     jvmToolchain(25)
 }
 
+application {
+    mainClass.set("org.smakosz.logo_lsp.MainKt")
+}
+
 tasks.test {
     useJUnitPlatform()
+}
+
+tasks.named<JavaExec>("run") {
+    standardInput = System.`in`
 }
