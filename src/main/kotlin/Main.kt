@@ -1,8 +1,10 @@
 package org.smakosz.logo_lsp
 
-import java.lang.Thread.sleep
+import org.eclipse.lsp4j.launch.LSPLauncher
 
 fun main() {
-    System.err.println("Logo LSP server started")
-    JsonRpcReader().listen()
+    val server = LogoLanguageServer()
+
+    val launcher = LSPLauncher.createServerLauncher(server, System.`in`, System.out)
+    launcher.startListening().get()
 }
