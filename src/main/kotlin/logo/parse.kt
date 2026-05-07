@@ -24,7 +24,7 @@ enum class ListType {
     LAZY, IMMEDIATE
 }
 
-fun parse(tokens: Iterable<Token>): File {
+fun parse(tokens: Iterable<Token>, errors: MutableList<in LogoError.Parse>): File {
     val it = tokens.iterator()
     val stack = mutableListOf<MutableList<Item>>()
     val listStack = mutableListOf<ListType>()
@@ -45,12 +45,13 @@ fun parse(tokens: Iterable<Token>): File {
                 listStack += ListType.LAZY
             }
             is Token.ListEnd -> {
-                // TODO: errors
                 if (listStack.isNotEmpty() && listStack.last() == ListType.LAZY) {
                     val list = Item.LazyList(items)
                     items = stack.removeLast()
                     items += list
                     listStack.removeLast()
+                } else {
+                    errors.add(LogoError.Parse.UnexpectedToken(token))
                 }
             }
             is Token.CurlyListStart -> {
@@ -59,18 +60,21 @@ fun parse(tokens: Iterable<Token>): File {
                 listStack += ListType.IMMEDIATE
             }
             is Token.CurlyListEnd -> {
-                // TODO: errors
                 if (listStack.isNotEmpty() && listStack.last() == ListType.IMMEDIATE) {
                     val list = Item.ImmediateList(items)
                     items = stack.removeLast()
                     items += list
                     listStack.removeLast()
+                } else {
+                    errors.add(LogoError.Parse.UnexpectedToken(token))
                 }
             }
         }
     }
 
-    // TODO: ensure stack empty
+    if (stack.isNotEmpty()) {
+        errors.add(LogoError.Parse.MissingClosingBracket(listStack.last()))
+    }
 
     return File(items)
 }

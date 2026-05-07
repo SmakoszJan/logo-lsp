@@ -7,7 +7,7 @@ class Document(text: String) {
     init {
         val errors = mutableListOf<LogoError>()
 
-        file = parse(lex(text))
+        file = parse(lex(text), errors)
 
         this.errors = errors
     }
