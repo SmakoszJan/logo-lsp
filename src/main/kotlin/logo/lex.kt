@@ -3,7 +3,6 @@ package org.smakosz.logo_lsp.logo
 import org.eclipse.lsp4j.Position
 import java.util.Locale.getDefault
 
-
 sealed class Token {
     data class Ident(val name: String) : Token()
     data class Number(val value: Double) : Token()
