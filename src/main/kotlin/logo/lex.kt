@@ -1,30 +1,31 @@
 package org.smakosz.logo_lsp.logo
 
 import org.eclipse.lsp4j.Position
+import org.eclipse.lsp4j.Range
 import java.util.Locale.getDefault
 
-sealed class Token {
-    data class Ident(val name: String) : Token()
-    data class Number(val value: Double) : Token()
-    data class StrLit(val value: String) : Token()
-    data class Container(val name: String) : Token()
-    class ListStart : Token()
-    class ListEnd : Token()
-    class CurlyListStart : Token()
-    class CurlyListEnd : Token()
-    class OpenParen : Token()
-    class CloseParen : Token()
-    sealed class Op : Token() {
-        class Plus : Op()
-        class Minus : Op()
-        class Asterisk : Op()
-        class Slash : Op()
-        class Percent : Op()
-        class Equal : Op()
-        class Gt : Op()
-        class Lt : Op()
-        class Geq : Op()
-        class Leq : Op()
+sealed class Token(val range: Range) {
+    class Ident(val name: String, range: Range) : Token(range)
+    class Number(val value: Double, range: Range) : Token(range)
+    class StrLit(val value: String, range: Range) : Token(range)
+    class Container(val name: String, range: Range) : Token(range)
+    class ListStart(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)))
+    class ListEnd(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)))
+    class CurlyListStart(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)))
+    class CurlyListEnd(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)))
+    class OpenParen(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)))
+    class CloseParen(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)))
+    sealed class Op(range: Range) : Token(range) {
+        class Plus(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
+        class Minus(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
+        class Asterisk(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
+        class Slash(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
+        class Percent(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
+        class Equal(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
+        class Gt(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
+        class Lt(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
+        class Geq(range: Range) : Op(range)
+        class Leq(range: Range) : Op(range)
     }
 }
 
@@ -140,43 +141,45 @@ fun lex(text: String): List<Token> {
     val it = SourceIterator(text.iterator())
     while (it.hasNext()) {
         val c = it.peek()
+        val pos = it.pos
         if (c.isWhitespace()) {
             it.next()
             continue
         } else if (c.isDigit() || c.char == '.' || c.char == '-') {
-            tokens += Token.Number(readNumber(it))
+            tokens += Token.Number( readNumber(it), Range(pos, it.pos))
         } else if (c.char !in BRACKETS && c.char !in OPERATORS) {
-            tokens += Token.Ident(readIdentifier(it))
+            tokens += Token.Ident(readIdentifier(it), Range(pos, it.pos))
         } else {
+            val pos = it.pos
             when (it.next().char) {
-                ':' -> tokens += Token.Container(readStrLit(it))
-                '"' -> tokens += Token.StrLit(readStrLit(it))
-                '[' -> tokens += Token.ListStart()
-                ']' -> tokens += Token.ListEnd()
-                '{' -> tokens += Token.CurlyListStart()
-                '}' -> tokens += Token.CurlyListEnd()
-                '(' -> tokens += Token.OpenParen()
-                ')' -> tokens += Token.CloseParen()
-                '+' -> tokens += Token.Op.Plus()
-                '-' -> tokens += Token.Op.Minus()
-                '*' -> tokens += Token.Op.Asterisk()
-                '/' -> tokens += Token.Op.Slash()
-                '%' -> tokens += Token.Op.Percent()
-                '=' -> tokens += Token.Op.Equal()
+                ':' -> tokens += Token.Container(readStrLit(it), Range(pos, it.pos))
+                '"' -> tokens += Token.StrLit(readStrLit(it), Range(pos, it.pos))
+                '[' -> tokens += Token.ListStart(pos)
+                ']' -> tokens += Token.ListEnd(pos)
+                '{' -> tokens += Token.CurlyListStart(pos)
+                '}' -> tokens += Token.CurlyListEnd(pos)
+                '(' -> tokens += Token.OpenParen(pos)
+                ')' -> tokens += Token.CloseParen(pos)
+                '+' -> tokens += Token.Op.Plus(pos)
+                '-' -> tokens += Token.Op.Minus(pos)
+                '*' -> tokens += Token.Op.Asterisk(pos)
+                '/' -> tokens += Token.Op.Slash(pos)
+                '%' -> tokens += Token.Op.Percent(pos)
+                '=' -> tokens += Token.Op.Equal(pos)
                 '>' -> {
                     if (it.tryPeek()?.char == '=') {
                         it.next()
-                        tokens += Token.Op.Geq()
+                        tokens += Token.Op.Geq(Range(pos, it.pos))
                     } else {
-                        tokens += Token.Op.Gt()
+                        tokens += Token.Op.Gt(pos)
                     }
                 }
                 '<' -> {
                     if (it.tryPeek()?.char == '=') {
                         it.next()
-                        tokens += Token.Op.Leq()
+                        tokens += Token.Op.Leq(Range(pos, it.pos))
                     } else {
-                        tokens += Token.Op.Lt()
+                        tokens += Token.Op.Lt(pos)
                     }
                 }
             }
