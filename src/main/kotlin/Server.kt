@@ -56,11 +56,11 @@ class LogoTextDocumentService : TextDocumentService {
     override fun didOpen(params: DidOpenTextDocumentParams) {
         if (params.textDocument.languageId != "logo") return
 
-        documents[params.textDocument.uri] = Document()
+        documents[params.textDocument.uri] = Document(params.textDocument.text)
     }
 
     override fun didChange(params: DidChangeTextDocumentParams) {
-        documents[params.textDocument.uri] = Document()
+        documents[params.textDocument.uri] = Document(params.contentChanges.lastOrNull()?.text ?: "")
     }
 
     override fun didClose(params: DidCloseTextDocumentParams) {
