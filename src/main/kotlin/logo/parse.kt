@@ -6,6 +6,15 @@ sealed class Item {
     data class Number(val token: Token.Number) : Item()
     data class Call(val token: Token.Ident) : Item()
     data class Op(val token: Token.Op) : Item()
+    // Technically, tokens not separated by whitespace are treated by
+    // the Logo implementation mimicked here as "cojoined". As in
+    // `butfirst [(2)] = []` while `butfirst [( 2)] = [(]
+    // While we will match the behavior of parentheses as individual
+    // items (this is pretty simple actually), we will ignore the joining
+    // behavior. As long as we don't perform overly ambitious analysis,
+    // it doesn't make a difference. In the real world, however,
+    // we would probably have to eventually match it. As such, I feel obligated to note that
+    // TODO: Joining tokens not separated by whitespace
     data class LazyList(val items: List<Item>) : Item()
     data class ImmediateList(val items: List<Item>) : Item()
     data class OpenParen(val token: Token.OpenParen) : Item()
