@@ -4,30 +4,30 @@ import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.Range
 import java.util.Locale.getDefault
 
-sealed class Token(val range: Range) {
-    class Ident(val name: String, range: Range) : Token(range)
-    class Number(val value: Double, range: Range) : Token(range)
-    class StrLit(val value: String, range: Range) : Token(range) {
+sealed class Token(val range: Range, val length: Int) {
+    class Ident(val name: String, range: Range, length: Int) : Token(range, length)
+    class Number(val value: Double, range: Range, length: Int) : Token(range, length)
+    class StrLit(val value: String, range: Range, length: Int) : Token(range, length) {
         override fun toString() = "StrLit($value)"
     }
-    class Container(val name: String, range: Range) : Token(range)
-    class ListStart(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)))
-    class ListEnd(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)))
-    class CurlyListStart(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)))
-    class CurlyListEnd(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)))
-    class OpenParen(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)))
-    class CloseParen(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)))
-    sealed class Op(range: Range) : Token(range) {
-        class Plus(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
-        class Minus(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
-        class Asterisk(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
-        class Slash(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
-        class Percent(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
-        class Equal(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
-        class Gt(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
-        class Lt(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)))
-        class Geq(range: Range) : Op(range)
-        class Leq(range: Range) : Op(range)
+    class Container(val name: String, range: Range, length: Int) : Token(range, length)
+    class ListStart(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)), 1)
+    class ListEnd(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)), 1)
+    class CurlyListStart(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)), 1)
+    class CurlyListEnd(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)), 1)
+    class OpenParen(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)), 1)
+    class CloseParen(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)), 1)
+    sealed class Op(range: Range, length: Int) : Token(range, length) {
+        class Plus(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)), 1)
+        class Minus(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)), 1)
+        class Asterisk(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)), 1)
+        class Slash(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)), 1)
+        class Percent(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)), 1)
+        class Equal(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)), 1)
+        class Gt(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)), 1)
+        class Lt(pos: Position) : Op(Range(pos, Position(pos.line, pos.character + 1)), 1)
+        class Geq(range: Range) : Op(range, 2)
+        class Leq(range: Range) : Op(range, 2)
     }
 }
 
@@ -40,6 +40,8 @@ data class SourceChar(val char: Char?, val escaped: Boolean) {
  * Also handles backslashes - they escape whitespace and themselves. */
 class SourceIterator(private val it: Iterator<Char>): Iterator<SourceChar> {
     private var peeked: SourceChar? = null
+    private var _offset = 0
+    val offset get() = _offset
     private var _pos: Position = Position(0, 0)
     private var slashSkipped = false
     val pos get() = _pos
@@ -76,6 +78,7 @@ class SourceIterator(private val it: Iterator<Char>): Iterator<SourceChar> {
         } else {
             Position(_pos.line, _pos.character + if (slashSkipped) 2 else 1)
         }
+        _offset += if (slashSkipped) 2 else 1
 
         slashSkipped = false
         peeked = null
@@ -147,18 +150,19 @@ fun lex(text: String): List<Token> {
     while (it.hasNext()) {
         val c = it.peek()
         val pos = it.pos
+        val offset = it.offset
         if (c.isWhitespace()) {
             it.next()
             continue
         } else if (c.isDigit() || c.char == '.' || c.char == '-') {
-            tokens += Token.Number( readNumber(it), Range(pos, it.pos))
+            tokens += Token.Number( readNumber(it), Range(pos, it.pos), it.offset - offset)
         } else if (c.char !in BRACKETS && c.char !in OPERATORS && c.char !in INDICATORS) {
-            tokens += Token.Ident(readIdentifier(it), Range(pos, it.pos))
+            tokens += Token.Ident(readIdentifier(it), Range(pos, it.pos), it.offset - offset)
         } else {
             val pos = it.pos
             when (it.next().char) {
-                ':' -> tokens += Token.Container(readStrLit(it), Range(pos, it.pos))
-                '"' -> tokens += Token.StrLit(readStrLit(it), Range(pos, it.pos))
+                ':' -> tokens += Token.Container(readStrLit(it), Range(pos, it.pos), it.offset - offset)
+                '"' -> tokens += Token.StrLit(readStrLit(it), Range(pos, it.pos), it.offset - offset)
                 '[' -> tokens += Token.ListStart(pos)
                 ']' -> tokens += Token.ListEnd(pos)
                 '{' -> tokens += Token.CurlyListStart(pos)

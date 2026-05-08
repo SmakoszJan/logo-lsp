@@ -106,8 +106,8 @@ class LogoTextDocumentService(private val scope: CoroutineScope) : TextDocumentS
                 } else {
                     token.range.start.character - pos.character
                 })
-                // Length TODO: Handle multiline tokens properly
-                tokens.add(token.range.end.character - token.range.start.character)
+                // Length TODO: Handle multiline tokens properly (we don't make sure the client can take them)
+                tokens.add(token.length)
                 // Type index
                 tokens.add(when(type) {
                     SemanticTokenTypes.String -> 0
