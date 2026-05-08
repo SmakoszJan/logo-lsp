@@ -49,6 +49,7 @@ class LogoLanguageServer : LanguageServer
                     SemanticTokenTypes.Number,
                     SemanticTokenTypes.Parameter,
                     SemanticTokenTypes.Keyword,
+                    SemanticTokenTypes.Operator
                 ), listOf(
                     SemanticTokenModifiers.Definition
                 )),
@@ -97,7 +98,6 @@ class LogoTextDocumentService(private val scope: CoroutineScope) : TextDocumentS
 
             var pos = Position(0, 0)
             document.file.emitTokens { token, type ->
-                System.err.println("Emitted token $token with range ${token.range}")
                 // Line delta
                 tokens.add(token.range.start.line - pos.line)
                 // Col delta
@@ -117,6 +117,7 @@ class LogoTextDocumentService(private val scope: CoroutineScope) : TextDocumentS
                     SemanticTokenTypes.Number -> 4
                     SemanticTokenTypes.Parameter -> 5
                     SemanticTokenTypes.Keyword -> 6
+                    SemanticTokenTypes.Operator -> 7
                     else -> throw IllegalStateException("Unknown token type: $type")
                 })
                 // Modifier bitmask
