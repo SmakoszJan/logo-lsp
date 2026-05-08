@@ -7,7 +7,9 @@ import java.util.Locale.getDefault
 sealed class Token(val range: Range) {
     class Ident(val name: String, range: Range) : Token(range)
     class Number(val value: Double, range: Range) : Token(range)
-    class StrLit(val value: String, range: Range) : Token(range)
+    class StrLit(val value: String, range: Range) : Token(range) {
+        override fun toString() = "StrLit($value)"
+    }
     class Container(val name: String, range: Range) : Token(range)
     class ListStart(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)))
     class ListEnd(pos: Position) : Token(Range(pos, Position(pos.line, pos.character + 1)))
@@ -83,6 +85,7 @@ class SourceIterator(private val it: Iterator<Char>): Iterator<SourceChar> {
 
 val BRACKETS = listOf('[', ']', '(', ')', '{', '}')
 val OPERATORS = listOf('+', '-', '*', '/', '%', '=', '<', '>', '^')
+val INDICATORS = listOf(':', '"')
 
 fun readNumber(it: SourceIterator): Double {
     val neg = it.peek().char == '-'
@@ -109,12 +112,13 @@ fun readNumber(it: SourceIterator): Double {
 fun readIdentifier(it: SourceIterator): String {
     val result = StringBuilder()
     while (it.hasNext()) {
-        val c = it.next()
+        val c = it.peek()
         if (c.isWhitespace() || c.char in OPERATORS || c.char in BRACKETS) {
             break
         }
 
-        result.append(c)
+        it.next()
+        result.append(c.char)
     }
 
     return result.toString().lowercase(getDefault())
@@ -124,12 +128,13 @@ fun readIdentifier(it: SourceIterator): String {
 fun readStrLit(it: SourceIterator): String {
     val result = StringBuilder()
     while (it.hasNext()) {
-        val c = it.next()
+        val c = it.peek()
         if (c.isWhitespace() || c.char in BRACKETS) {
             break
         }
 
-        result.append(c)
+        it.next()
+        result.append(c.char)
     }
 
     return result.toString()
@@ -147,7 +152,7 @@ fun lex(text: String): List<Token> {
             continue
         } else if (c.isDigit() || c.char == '.' || c.char == '-') {
             tokens += Token.Number( readNumber(it), Range(pos, it.pos))
-        } else if (c.char !in BRACKETS && c.char !in OPERATORS) {
+        } else if (c.char !in BRACKETS && c.char !in OPERATORS && c.char !in INDICATORS) {
             tokens += Token.Ident(readIdentifier(it), Range(pos, it.pos))
         } else {
             val pos = it.pos

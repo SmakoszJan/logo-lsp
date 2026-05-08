@@ -1,11 +1,35 @@
 package org.smakosz.logo_lsp.logo
 
+import org.eclipse.lsp4j.SemanticTokenTypes
+
 sealed class Item {
-    data class Container(val token: Token.Container) : Item()
-    data class Word(val token: Token.StrLit) : Item()
-    data class Number(val token: Token.Number) : Item()
-    data class Call(val token: Token.Ident) : Item()
-    data class Op(val token: Token.Op) : Item()
+    abstract fun emitTokens(emit: (Token, String) -> Unit)
+
+    data class Container(val token: Token.Container) : Item() {
+        override fun emitTokens(emit: (Token, String) -> Unit) {
+            emit(token, SemanticTokenTypes.Variable)
+        }
+    }
+    data class Word(val token: Token.StrLit) : Item() {
+        override fun emitTokens(emit: (Token, String) -> Unit) {
+            emit(token, SemanticTokenTypes.String)
+        }
+    }
+    data class Number(val token: Token.Number) : Item() {
+        override fun emitTokens(emit: (Token, String) -> Unit) {
+            emit(token, SemanticTokenTypes.Number)
+        }
+    }
+    data class Call(val token: Token.Ident) : Item() {
+        override fun emitTokens(emit: (Token, String) -> Unit) {
+            emit(token, SemanticTokenTypes.Function)
+        }
+    }
+    data class Op(val token: Token.Op) : Item() {
+        override fun emitTokens(emit: (Token, String) -> Unit) {
+            emit(token, SemanticTokenTypes.Operator)
+        }
+    }
     // Technically, tokens not separated by whitespace are treated by
     // the Logo implementation mimicked here as "cojoined". As in
     // `butfirst [(2)] = []` while `butfirst [( 2)] = [(]
@@ -15,10 +39,34 @@ sealed class Item {
     // it doesn't make a difference. In the real world, however,
     // we would probably have to eventually match it. As such, I feel obligated to note that
     // TODO: Joining tokens not separated by whitespace
-    data class LazyList(val items: List<Item>) : Item()
-    data class ImmediateList(val items: List<Item>) : Item()
-    data class OpenParen(val token: Token.OpenParen) : Item()
-    data class CloseParen(val token: Token.CloseParen) : Item()
+    data class LazyList(val start: Token.ListStart, val items: List<Item>, val end: Token.ListEnd) : Item() {
+        override fun emitTokens(emit: (Token, String) -> Unit) {
+            emit(start, SemanticTokenTypes.Operator)
+            items.forEach { it.emitTokens(emit) }
+            emit(end, SemanticTokenTypes.Operator)
+        }
+    }
+    data class ImmediateList(
+        val start: Token.CurlyListStart,
+        val items: List<Item>,
+        val end: Token.CurlyListEnd
+    ) : Item() {
+        override fun emitTokens(emit: (Token, String) -> Unit) {
+            emit(start, SemanticTokenTypes.Operator)
+            items.forEach { it.emitTokens(emit) }
+            emit(end, SemanticTokenTypes.Operator)
+        }
+    }
+    data class OpenParen(val token: Token.OpenParen) : Item() {
+        override fun emitTokens(emit: (Token, String) -> Unit) {
+            emit(token, SemanticTokenTypes.Operator)
+        }
+    }
+    data class CloseParen(val token: Token.CloseParen) : Item() {
+        override fun emitTokens(emit: (Token, String) -> Unit) {
+            emit(token, SemanticTokenTypes.Operator)
+        }
+    }
 }
 
 // Semantically, a file is a list of statements. The issue with that approach is that
@@ -29,14 +77,10 @@ sealed class Item {
 // as they don't get interpreted in lists
 class File(val items: List<Item>)
 
-enum class ListType {
-    LAZY, IMMEDIATE
-}
-
 fun parse(tokens: Iterable<Token>, errors: MutableList<in LogoError.Parse>): File {
     val it = tokens.iterator()
     val stack = mutableListOf<MutableList<Item>>()
-    val listStack = mutableListOf<ListType>()
+    val listStack = mutableListOf<Token>()
     var items = mutableListOf<Item>()
 
     while (it.hasNext()) {
@@ -51,14 +95,14 @@ fun parse(tokens: Iterable<Token>, errors: MutableList<in LogoError.Parse>): Fil
             is Token.ListStart -> {
                 stack += items
                 items = mutableListOf()
-                listStack += ListType.LAZY
+                listStack += token
             }
             is Token.ListEnd -> {
-                if (listStack.isNotEmpty() && listStack.last() == ListType.LAZY) {
-                    val list = Item.LazyList(items)
+                if (listStack.isNotEmpty() && listStack.last() is Token.ListStart) {
+                    val start = listStack.removeLast() as Token.ListStart
+                    val list = Item.LazyList(start, items, token)
                     items = stack.removeLast()
                     items += list
-                    listStack.removeLast()
                 } else {
                     errors.add(LogoError.Parse.UnexpectedToken(token))
                 }
@@ -66,14 +110,14 @@ fun parse(tokens: Iterable<Token>, errors: MutableList<in LogoError.Parse>): Fil
             is Token.CurlyListStart -> {
                 stack += items
                 items = mutableListOf()
-                listStack += ListType.IMMEDIATE
+                listStack += token
             }
             is Token.CurlyListEnd -> {
-                if (listStack.isNotEmpty() && listStack.last() == ListType.IMMEDIATE) {
-                    val list = Item.ImmediateList(items)
+                if (listStack.isNotEmpty() && listStack.last() is Token.CurlyListStart) {
+                    val start = listStack.removeLast() as Token.CurlyListStart
+                    val list = Item.ImmediateList(start, items, token)
                     items = stack.removeLast()
                     items += list
-                    listStack.removeLast()
                 } else {
                     errors.add(LogoError.Parse.UnexpectedToken(token))
                 }

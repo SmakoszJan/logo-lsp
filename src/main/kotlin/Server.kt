@@ -10,6 +10,14 @@ import org.eclipse.lsp4j.DidOpenTextDocumentParams
 import org.eclipse.lsp4j.DidSaveTextDocumentParams
 import org.eclipse.lsp4j.InitializeParams
 import org.eclipse.lsp4j.InitializeResult
+import org.eclipse.lsp4j.Position
+import org.eclipse.lsp4j.SemanticTokenModifiers
+import org.eclipse.lsp4j.SemanticTokenTypes
+import org.eclipse.lsp4j.SemanticTokens
+import org.eclipse.lsp4j.SemanticTokensLegend
+import org.eclipse.lsp4j.SemanticTokensParams
+import org.eclipse.lsp4j.SemanticTokensServerFull
+import org.eclipse.lsp4j.SemanticTokensWithRegistrationOptions
 import org.eclipse.lsp4j.ServerCapabilities
 import org.eclipse.lsp4j.TextDocumentSyncKind
 import org.eclipse.lsp4j.TextDocumentSyncOptions
@@ -22,8 +30,8 @@ import kotlin.system.exitProcess
 
 class LogoLanguageServer : LanguageServer
 {
-    private val textDocumentService: TextDocumentService = LogoTextDocumentService()
     private val scope = CoroutineScope(Dispatchers.Default)
+    private val textDocumentService: TextDocumentService = LogoTextDocumentService(scope)
 
     override fun initialize(params: InitializeParams): CompletableFuture<InitializeResult> {
         return scope.future { InitializeResult(ServerCapabilities().apply {
@@ -31,6 +39,21 @@ class LogoLanguageServer : LanguageServer
                 openClose = true
                 change = TextDocumentSyncKind.Full
             })
+
+            semanticTokensProvider = SemanticTokensWithRegistrationOptions(
+                SemanticTokensLegend(listOf(
+                    SemanticTokenTypes.String,
+                    SemanticTokenTypes.Variable,
+                    SemanticTokenTypes.Comment,
+                    SemanticTokenTypes.Function,
+                    SemanticTokenTypes.Number,
+                    SemanticTokenTypes.Parameter,
+                    SemanticTokenTypes.Keyword,
+                ), listOf(
+                    SemanticTokenModifiers.Definition
+                )),
+                SemanticTokensServerFull()
+            )
         }) }
     }
 
@@ -48,7 +71,7 @@ class LogoLanguageServer : LanguageServer
     override fun getWorkspaceService(): WorkspaceService? = null
 }
 
-class LogoTextDocumentService : TextDocumentService {
+class LogoTextDocumentService(private val scope: CoroutineScope) : TextDocumentService {
     private val documents = mutableMapOf<String, Document>()
 
     override fun didSave(params: DidSaveTextDocumentParams?) {}
@@ -65,5 +88,43 @@ class LogoTextDocumentService : TextDocumentService {
 
     override fun didClose(params: DidCloseTextDocumentParams) {
         documents.remove(params.textDocument.uri)
+    }
+
+    override fun semanticTokensFull(params: SemanticTokensParams): CompletableFuture<SemanticTokens?> {
+        return scope.future {
+            val document = documents[params.textDocument.uri] ?: return@future null
+            val tokens = mutableListOf<Int>()
+
+            var pos = Position(0, 0)
+            document.file.emitTokens { token, type ->
+                System.err.println("Emitted token $token with range ${token.range}")
+                // Line delta
+                tokens.add(token.range.start.line - pos.line)
+                // Col delta
+                tokens.add(if (token.range.start.line != pos.line) {
+                    token.range.start.character
+                } else {
+                    token.range.start.character - pos.character
+                })
+                // Length TODO: Handle multiline tokens properly
+                tokens.add(token.range.end.character - token.range.start.character)
+                // Type index
+                tokens.add(when(type) {
+                    SemanticTokenTypes.String -> 0
+                    SemanticTokenTypes.Variable -> 1
+                    SemanticTokenTypes.Comment -> 2
+                    SemanticTokenTypes.Function -> 3
+                    SemanticTokenTypes.Number -> 4
+                    SemanticTokenTypes.Parameter -> 5
+                    SemanticTokenTypes.Keyword -> 6
+                    else -> throw IllegalStateException("Unknown token type: $type")
+                })
+                // Modifier bitmask
+                tokens.add(0)
+                pos = token.range.start
+            }
+
+            return@future SemanticTokens(tokens)
+        }
     }
 }
