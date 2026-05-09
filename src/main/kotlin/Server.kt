@@ -97,17 +97,17 @@ class LogoTextDocumentService(private val scope: CoroutineScope) : TextDocumentS
             val tokens = mutableListOf<Int>()
 
             var pos = Position(0, 0)
-            document.file.emitTokens { token, type ->
+            document.file.emitTokens { span, type ->
                 // Line delta
-                tokens.add(token.range.start.line - pos.line)
+                tokens.add(span.range.start.line - pos.line)
                 // Col delta
-                tokens.add(if (token.range.start.line != pos.line) {
-                    token.range.start.character
+                tokens.add(if (span.range.start.line != pos.line) {
+                    span.range.start.character
                 } else {
-                    token.range.start.character - pos.character
+                    span.range.start.character - pos.character
                 })
                 // Length TODO: Handle multiline tokens properly (we don't make sure the client can take them)
-                tokens.add(token.length)
+                tokens.add(span.length)
                 // Type index
                 tokens.add(when(type) {
                     SemanticTokenTypes.String -> 0
@@ -122,7 +122,7 @@ class LogoTextDocumentService(private val scope: CoroutineScope) : TextDocumentS
                 })
                 // Modifier bitmask
                 tokens.add(0)
-                pos = token.range.start
+                pos = span.range.start
             }
 
             return@future SemanticTokens(tokens)

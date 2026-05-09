@@ -3,31 +3,31 @@ package org.smakosz.logo_lsp.logo
 import org.eclipse.lsp4j.SemanticTokenTypes
 
 sealed class Item {
-    abstract fun emitTokens(emit: (Token, String) -> Unit)
+    abstract fun emitTokens(emit: (Span, String) -> Unit)
 
     data class Container(val token: Token.Container) : Item() {
-        override fun emitTokens(emit: (Token, String) -> Unit) {
-            emit(token, SemanticTokenTypes.Variable)
+        override fun emitTokens(emit: (Span, String) -> Unit) {
+            emit(token.span, SemanticTokenTypes.Variable)
         }
     }
     data class Word(val token: Token.StrLit) : Item() {
-        override fun emitTokens(emit: (Token, String) -> Unit) {
-            emit(token, SemanticTokenTypes.String)
+        override fun emitTokens(emit: (Span, String) -> Unit) {
+            emit(token.span, SemanticTokenTypes.String)
         }
     }
     data class Number(val token: Token.Number) : Item() {
-        override fun emitTokens(emit: (Token, String) -> Unit) {
-            emit(token, SemanticTokenTypes.Number)
+        override fun emitTokens(emit: (Span, String) -> Unit) {
+            emit(token.span, SemanticTokenTypes.Number)
         }
     }
     data class Call(val token: Token.Ident) : Item() {
-        override fun emitTokens(emit: (Token, String) -> Unit) {
-            emit(token, SemanticTokenTypes.Function)
+        override fun emitTokens(emit: (Span, String) -> Unit) {
+            emit(token.span, SemanticTokenTypes.Function)
         }
     }
     data class Op(val token: Token.Op) : Item() {
-        override fun emitTokens(emit: (Token, String) -> Unit) {
-            emit(token, SemanticTokenTypes.Operator)
+        override fun emitTokens(emit: (Span, String) -> Unit) {
+            emit(token.span, SemanticTokenTypes.Operator)
         }
     }
     // Technically, tokens not separated by whitespace are treated by
@@ -40,10 +40,10 @@ sealed class Item {
     // we would probably have to eventually match it. As such, I feel obligated to note that
     // TODO: Joining tokens not separated by whitespace
     data class LazyList(val start: Token.ListStart, val items: List<Item>, val end: Token.ListEnd) : Item() {
-        override fun emitTokens(emit: (Token, String) -> Unit) {
-            emit(start, SemanticTokenTypes.Operator)
+        override fun emitTokens(emit: (Span, String) -> Unit) {
+            emit(start.span, SemanticTokenTypes.Operator)
             items.forEach { it.emitTokens(emit) }
-            emit(end, SemanticTokenTypes.Operator)
+            emit(end.span, SemanticTokenTypes.Operator)
         }
     }
     data class ImmediateList(
@@ -51,20 +51,20 @@ sealed class Item {
         val items: List<Item>,
         val end: Token.CurlyListEnd
     ) : Item() {
-        override fun emitTokens(emit: (Token, String) -> Unit) {
-            emit(start, SemanticTokenTypes.Operator)
+        override fun emitTokens(emit: (Span, String) -> Unit) {
+            emit(start.span, SemanticTokenTypes.Operator)
             items.forEach { it.emitTokens(emit) }
-            emit(end, SemanticTokenTypes.Operator)
+            emit(end.span, SemanticTokenTypes.Operator)
         }
     }
     data class OpenParen(val token: Token.OpenParen) : Item() {
-        override fun emitTokens(emit: (Token, String) -> Unit) {
-            emit(token, SemanticTokenTypes.Operator)
+        override fun emitTokens(emit: (Span, String) -> Unit) {
+            emit(token.span, SemanticTokenTypes.Operator)
         }
     }
     data class CloseParen(val token: Token.CloseParen) : Item() {
-        override fun emitTokens(emit: (Token, String) -> Unit) {
-            emit(token, SemanticTokenTypes.Operator)
+        override fun emitTokens(emit: (Span, String) -> Unit) {
+            emit(token.span, SemanticTokenTypes.Operator)
         }
     }
 }

@@ -1,29 +1,150 @@
 package org.smakosz.logo_lsp.logo
 
-/** This shall be the primary abstraction of Logo - the structure we will
- * extract everything else from. A program is structurally a list of items,
- * not necessarily interpreted. It represents the main top-level program,
- * procedures, and lazy lists. Programs guaranteed to be executed are always
- * checked. Procedures are assumed to be guaranteed to execute, even though that's
- * not really true. Lazy lists are treated as executed based on a set of loosely defined
- * heuristics, mostly coming down to whether it "looks" possible that it will be executed
- * in an unaltered state. This makes it correct in most real-world cases, but will inevitably yield
- * false results of both kinds. */
-sealed class Program(val items: List<Item>) {
-    class Plain(items: List<Item>) : Program(items)
-    class Compiled(items: List<Item>) : Program(items) {
-        init {
+import org.eclipse.lsp4j.SemanticTokenTypes
 
-        }
-    }
-
-    companion object {
-        fun loadFile(file: File) = Compiled(file.items)
-    }
-
-    fun emitTokens(emit: (Token, String) -> Unit) {
-        for (item in items) {
+sealed class Expr {
+    class Literal(val item: Item) : Expr() {
+        override fun emitTokens(emit: (Span, String) -> Unit) {
             item.emitTokens(emit)
         }
+    }
+    class ListExpr(val start: Token, val content: Block, val end: Token) : Expr() {
+        override fun emitTokens(emit: (Span, String) -> Unit) {
+            emit(start.span, SemanticTokenTypes.Operator)
+            content.emitTokens(emit)
+            emit(end.span, SemanticTokenTypes.Operator)
+        }
+    }
+    // Due to potentially erroneous scripts, the ending paren may not be present
+    class Nested(val start: Token.OpenParen, val content: Block, val end: Token.CloseParen?) : Expr() {
+        override fun emitTokens(emit: (Span, String) -> Unit) {
+            emit(start.span, SemanticTokenTypes.Operator)
+            content.emitTokens(emit)
+            if (end != null) emit(end.span, SemanticTokenTypes.Operator)
+        }
+    }
+    class Call(val procedure: Token, val params: List<Expr>) : Expr() {
+        override fun emitTokens(emit: (Span, String) -> Unit) {
+            emit(
+                procedure.span,
+                if (procedure is Token.Op) SemanticTokenTypes.Operator else SemanticTokenTypes.Function
+            )
+            for (param in params) {
+                param.emitTokens(emit)
+            }
+        }
+    }
+
+    abstract fun emitTokens(emit: (Span, String) -> Unit)
+}
+
+private data class Frame(val arity: Int?, val procedure: Token, val params: MutableList<Expr>)
+
+private fun parseBlock(it: Iterator<Item>): Pair<Block, Token.CloseParen?> {
+    val expressions = mutableListOf<Expr>()
+    val frames = mutableListOf<Frame>()
+    var ending = null as Token.CloseParen?
+
+    while (it.hasNext()) {
+        // If a literal of some sort, push to the parameter stack.
+        // Otherwise, it's a call. Push a frame
+        when (val item = it.next()) {
+            is Item.Word, is Item.Number, is Item.Container -> {
+                if (frames.isEmpty()) {
+                    expressions += Expr.Literal(item)
+                } else {
+                    frames.last().params += Expr.Literal(item)
+                }
+            }
+            is Item.Call -> {
+                frames += Frame(null, item.token, mutableListOf())
+            }
+            is Item.Op -> {
+                frames += Frame(null, item.token, mutableListOf())
+            }
+            is Item.ImmediateList -> {
+                if (frames.isEmpty()) {
+                    expressions +=
+                        Expr.ListExpr(item.start, parseBlock(item.items.iterator()).first, item.end)
+                } else {
+                    frames.last().params += Expr.ListExpr(
+                        item.start, parseBlock(item.items.iterator()).first, item.end
+                    )
+                }
+            }
+            is Item.LazyList -> {
+                if (frames.isEmpty()) {
+                    expressions +=
+                        Expr.ListExpr(item.start, parseBlock(item.items.iterator()).first, item.end)
+                } else {
+                    frames.last().params += Expr.ListExpr(
+                        item.start, parseBlock(item.items.iterator()).first, item.end
+                    )
+                }
+            }
+            is Item.OpenParen -> {
+                val (block, paren) = parseBlock(it)
+                if (frames.isEmpty()) {
+                    expressions += Expr.Nested(item.token, block, paren)
+                } else {
+                    frames.last().params += Expr.Nested(item.token, block, paren)
+                }
+            }
+            is Item.CloseParen -> {
+                ending = item.token
+                break
+            }
+        }
+    }
+
+    if (frames.isNotEmpty()) {
+        val last = frames.removeLast()
+        var expr = Expr.Call(last.procedure, last.params)
+
+        while (frames.isNotEmpty()) {
+            frames.last().params += expr
+            expr = Expr.Call(frames.last().procedure, frames.removeLast().params)
+        }
+
+        expressions += expr
+    }
+
+    return Block(expressions) to ending
+}
+
+class Block(val expressions: List<Expr>) {
+    fun emitTokens(emit: (Span, String) -> Unit) {
+        for (expr in expressions) {
+            expr.emitTokens(emit)
+        }
+    }
+}
+
+class Program(file: File) {
+    val block: Block
+    init {
+        // As ugly as that sounds, we're gonna treat ALL operators as right-associative
+        // and not care about EMDAS. Fortunately, we never actually have to. As such, we
+        // push every operator in front of its first operand.
+        // This is to make parsing much easier.
+        var items = mutableListOf<Item>()
+        var op = null as Item.Op?
+        for (item in file.items) {
+            if (item is Item.Op) {
+                op = item
+            } else {
+                if (op != null) {
+                    items.add(op)
+                    op = null
+                }
+                items.add(item)
+            }
+        }
+
+        this.block = parseBlock(items.iterator()).first
+    }
+
+    fun emitTokens(emit: (Span, String) -> Unit) {
+        block.emitTokens(emit)
     }
 }
