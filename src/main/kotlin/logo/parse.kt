@@ -39,22 +39,22 @@ sealed class Item {
     // it doesn't make a difference. In the real world, however,
     // we would probably have to eventually match it. As such, I feel obligated to note that
     // TODO: Joining tokens not separated by whitespace
-    data class LazyList(val start: Token.ListStart, val items: List<Item>, val end: Token.ListEnd) : Item() {
+    data class LazyList(val start: Token.ListStart, val items: List<Item>, val end: Token.ListEnd?) : Item() {
         override fun emitTokens(emit: (Span, String) -> Unit) {
             emit(start.span, SemanticTokenTypes.Operator)
             items.forEach { it.emitTokens(emit) }
-            emit(end.span, SemanticTokenTypes.Operator)
+            if (end != null) emit(end.span, SemanticTokenTypes.Operator)
         }
     }
     data class ImmediateList(
         val start: Token.CurlyListStart,
         val items: List<Item>,
-        val end: Token.CurlyListEnd
+        val end: Token.CurlyListEnd?
     ) : Item() {
         override fun emitTokens(emit: (Span, String) -> Unit) {
             emit(start.span, SemanticTokenTypes.Operator)
             items.forEach { it.emitTokens(emit) }
-            emit(end.span, SemanticTokenTypes.Operator)
+            if (end != null) emit(end.span, SemanticTokenTypes.Operator)
         }
     }
     data class OpenParen(val token: Token.OpenParen) : Item() {
@@ -127,6 +127,18 @@ fun parse(tokens: Iterable<Token>, errors: MutableList<in LogoError.Parse>): Fil
 
     if (stack.isNotEmpty()) {
         errors.add(LogoError.Parse.MissingClosingBracket(listStack.last()))
+    }
+    while (stack.isNotEmpty()) {
+        val start = listStack.removeLast()
+        if (start is Token.ListStart) {
+            val list = Item.LazyList(start, items, null)
+            items = stack.removeLast()
+            items += list
+        } else if (start is Token.CurlyListStart) {
+            val list = Item.ImmediateList(start, items, null)
+            items = stack.removeLast()
+            items += list
+        }
     }
 
     return File(items)
