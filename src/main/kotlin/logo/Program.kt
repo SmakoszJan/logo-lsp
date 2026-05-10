@@ -1,5 +1,7 @@
 package org.smakosz.logo_lsp.logo
 
+import org.eclipse.lsp4j.Position
+import org.eclipse.lsp4j.Range
 import org.eclipse.lsp4j.SemanticTokenTypes
 
 interface Visitor {
@@ -31,13 +33,25 @@ sealed class Procedure(val token: Token) {
     class User(token: Token) : Procedure(token)
 }
 
-sealed class Expr {
-    class Literal(val item: Item) : Expr() {
+fun Range.join(other: Range?): Range {
+    if (other == null) return this
+    return if (start.line < other.end.line || start.line == other.end.line && start.character < other.end.character) {
+        Range(start, other.end)
+    } else {
+        Range(other.start, end)
+    }
+}
+
+sealed interface Expr {
+    val range: Range
+    data class Literal(val item: Item) : Expr {
+        override val range: Range = item.range
         override fun emitTokens(emit: (Span, String) -> Unit) {
             item.emitTokens(emit)
         }
     }
-    class ListExpr(val start: Token, val content: Block, val end: Token?) : Expr() {
+    data class ListExpr(val start: Token, val content: Block, val end: Token?) : Expr {
+        override val range: Range = start.span.range.join(content.range).join(end?.span?.range)
         override fun emitTokens(emit: (Span, String) -> Unit) {
             emit(start.span, SemanticTokenTypes.Operator)
             content.emitTokens(emit)
@@ -45,14 +59,16 @@ sealed class Expr {
         }
     }
     // Due to potentially erroneous scripts, the ending paren may not be present
-    class Nested(val start: Token.OpenParen, val content: Block, val end: Token.CloseParen?) : Expr() {
+    data class Nested(val start: Token.OpenParen, val content: Block, val end: Token.CloseParen?) : Expr {
+        override val range: Range = start.span.range.join(content.range).join(end?.span?.range)
         override fun emitTokens(emit: (Span, String) -> Unit) {
             emit(start.span, SemanticTokenTypes.Operator)
             content.emitTokens(emit)
             if (end != null) emit(end.span, SemanticTokenTypes.Operator)
         }
     }
-    class Call(val procedure: Procedure, val params: List<Expr>, val trueParams: List<Expr>) : Expr() {
+    data class Call(val procedure: Procedure, val params: List<Expr>, val trueParams: List<Expr>) : Expr {
+        override val range = procedure.token.span.range.join(trueParams.lastOrNull()?.range)
         override fun emitTokens(emit: (Span, String) -> Unit) {
             if (procedure.token is Token.Op && trueParams.isNotEmpty()) {
                 // Switch back so that first operand is on the left
@@ -76,14 +92,15 @@ sealed class Expr {
             visitor.visitCall(this)
         }
     }
-    class Comment(val comment: Token) : Expr() {
+    data class Comment(val comment: Token) : Expr {
+        override val range: Range = comment.span.range
         override fun emitTokens(emit: (Span, String) -> Unit) {
             emit(comment.span, SemanticTokenTypes.Comment)
         }
     }
 
-    abstract fun emitTokens(emit: (Span, String) -> Unit)
-    open fun accept(visitor: Visitor) = Unit
+    fun emitTokens(emit: (Span, String) -> Unit)
+    fun accept(visitor: Visitor) = Unit
 }
 
 private data class Frame(
@@ -195,6 +212,8 @@ private fun parseBlock(it: Iterator<Item>): Pair<Block, Token.CloseParen?> {
 }
 
 class Block(val expressions: List<Expr>) {
+    val range = (expressions.firstOrNull()?.range ?: Range(Position(0, 0), Position(0, 0)))
+        .join(expressions.lastOrNull()?.range)
     fun emitTokens(emit: (Span, String) -> Unit) {
         for (expr in expressions) {
             expr.emitTokens(emit)
