@@ -4,12 +4,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.future.future
+import org.eclipse.lsp4j.DefinitionParams
 import org.eclipse.lsp4j.DidChangeTextDocumentParams
 import org.eclipse.lsp4j.DidCloseTextDocumentParams
 import org.eclipse.lsp4j.DidOpenTextDocumentParams
 import org.eclipse.lsp4j.DidSaveTextDocumentParams
 import org.eclipse.lsp4j.InitializeParams
 import org.eclipse.lsp4j.InitializeResult
+import org.eclipse.lsp4j.Location
+import org.eclipse.lsp4j.LocationLink
 import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.SemanticTokenModifiers
 import org.eclipse.lsp4j.SemanticTokenTypes
@@ -21,10 +24,12 @@ import org.eclipse.lsp4j.SemanticTokensWithRegistrationOptions
 import org.eclipse.lsp4j.ServerCapabilities
 import org.eclipse.lsp4j.TextDocumentSyncKind
 import org.eclipse.lsp4j.TextDocumentSyncOptions
+import org.eclipse.lsp4j.jsonrpc.messages.Either
 import org.eclipse.lsp4j.services.LanguageServer
 import org.eclipse.lsp4j.services.TextDocumentService
 import org.eclipse.lsp4j.services.WorkspaceService
 import org.smakosz.logo_lsp.logo.Document
+import org.smakosz.logo_lsp.logo.Token
 import java.util.concurrent.CompletableFuture
 import kotlin.system.exitProcess
 
@@ -55,6 +60,8 @@ class LogoLanguageServer : LanguageServer
                 )),
                 SemanticTokensServerFull()
             )
+
+            setDefinitionProvider(true)
         }) }
     }
 
@@ -126,6 +133,20 @@ class LogoTextDocumentService(private val scope: CoroutineScope) : TextDocumentS
             }
 
             return@future SemanticTokens(tokens)
+        }
+    }
+
+    override fun definition(params: DefinitionParams): CompletableFuture<Either<List<Location>, List<LocationLink>>?> {
+        return scope.future {
+            val document = documents[params.textDocument.uri] ?: return@future null
+            val token = document.getToken(params.position) ?: return@future null
+
+            if (token is Token.Container) {
+                val locs = document.variables[token.name] ?: return@future null
+                return@future Either.forLeft(locs.mutations.map { Location(params.textDocument.uri, it) })
+            }
+
+            return@future Either.forLeft(listOf())
         }
     }
 }
