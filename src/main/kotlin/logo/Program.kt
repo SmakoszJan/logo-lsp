@@ -6,13 +6,16 @@ import org.eclipse.lsp4j.SemanticTokenTypes
 import org.eclipse.lsp4j.jsonrpc.messages.Either
 
 interface Visitor {
-    fun visitCall(expr: Expr.Call)
+    fun visitCall(expr: Expr.Call) = Unit
+
+    fun visitTo(expr: Expr.To) = Unit
 }
 
 enum class Primitive(val arity: Int?) {
     Make(2),
     Name(2),
     To(null),
+    Define(2),
     Add(2),
     Sub(2),
     Mul(2),
@@ -95,6 +98,11 @@ sealed interface Expr {
             }
             body.emitTokens(emit)
             if (end != null) emit(end.span, SemanticTokenTypes.Keyword)
+        }
+
+        override fun accept(visitor: Visitor) {
+            visitor.visitTo(this)
+            body.accept(visitor)
         }
     }
     data class Call(val procedure: Procedure, val params: List<Expr>, val trueParams: List<Expr>) : Expr {

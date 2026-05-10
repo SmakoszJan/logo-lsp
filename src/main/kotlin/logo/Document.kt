@@ -7,8 +7,13 @@ class Variable {
     val mutations = mutableListOf<Range>()
 }
 
+class Function {
+    val definitions = mutableListOf<Range>()
+}
+
 class Document(text: String) {
     val variables: Map<String, Variable>
+    val functions: Map<String, Function>
     val tokens: List<Token> = lex(text)
     val file: Program
     val errors: List<LogoError>
@@ -16,10 +21,11 @@ class Document(text: String) {
     init {
         val errors = mutableListOf<LogoError>()
         val variables = mutableMapOf<String, Variable>()
+        val functions = mutableMapOf<String, Function>()
 
         file = Program(parse(tokens, errors))
         file.accept(object : Visitor {
-            override fun visitCall(expr: Expr.Call) {
+            fun visitMake(expr: Expr.Call) {
                 if (expr.procedure !is Procedure.Prim) return
                 if (expr.procedure.prim != Primitive.Make) return
                 if (expr.params.isEmpty()) return
@@ -29,10 +35,74 @@ class Document(text: String) {
 
                 variables.getOrPut(name.item.token.value) { Variable() }.mutations.add(expr.range)
             }
+
+            fun visitName(expr: Expr.Call) {
+                if (expr.procedure !is Procedure.Prim) return
+                if (expr.procedure.prim != Primitive.Name) return
+                if (expr.params.size < 2) return
+                val name = expr.params[1]
+                if (name !is Expr.Literal) return
+                if (name.item !is Item.Word) return
+
+                variables.getOrPut(name.item.token.value) { Variable() }.mutations.add(expr.range)
+            }
+
+            fun visitDefine(expr: Expr.Call) {
+                if (expr.procedure !is Procedure.Prim) return
+                if (expr.procedure.prim != Primitive.Define) return
+                if (expr.params.size < 2) return
+                // definition is given as [[param names][procedure code]]
+                val definition = expr.params[1]
+                if (definition !is Expr.ListExpr) return
+                if (definition.content.expressions.size < 2) return
+                if (definition.content.expressions[0] !is Expr.ListExpr) return
+                val params = definition.content.expressions[0] as Expr.ListExpr
+
+                for (param in params.content.expressions) {
+                    if (param !is Expr.Literal) continue
+                    if (param.item !is Item.Call) continue
+
+                    variables.getOrPut(param.item.token.name) { Variable() }.mutations.add(expr.range)
+                }
+            }
+
+            override fun visitCall(expr: Expr.Call) {
+                visitMake(expr)
+                visitName(expr)
+                visitDefine(expr)
+            }
+
+            override fun visitTo(expr: Expr.To) {
+                for (param in expr.params) {
+                    if (param !is Expr.Literal) continue
+                    if (param.item !is Item.Container) continue
+
+                    variables.getOrPut(param.item.token.name) { Variable() }.mutations.add(expr.range)
+                }
+            }
+        })
+        file.accept(object : Visitor {
+            override fun visitTo(expr: Expr.To) {
+                if (expr.name == null) return
+                if (expr.name !is Token.Ident) return
+                functions.getOrPut(expr.name.name) { Function() }.definitions.add(expr.range)
+            }
+
+            override fun visitCall(expr: Expr.Call) {
+                if (expr.procedure !is Procedure.Prim) return
+                if (expr.procedure.prim != Primitive.Define) return
+                if (expr.params.isEmpty()) return
+                val name = expr.params[0]
+                if (name !is Expr.Literal) return
+                if (name.item !is Item.Word) return
+
+                functions.getOrPut(name.item.token.value) { Function() }.definitions.add(expr.range)
+            }
         })
 
         this.errors = errors
         this.variables = variables
+        this.functions = functions
     }
 
     fun getToken(at: Position): Token? {

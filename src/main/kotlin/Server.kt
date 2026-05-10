@@ -143,10 +143,14 @@ class LogoTextDocumentService(private val scope: CoroutineScope) : TextDocumentS
 
             System.err.println("Definition requested for $token at ${token.span.range.start}")
             System.err.println("Document variables: ${document.variables.keys}")
+            System.err.println("Document functions: ${document.functions.keys}")
 
             if (token is Token.Container) {
                 val locs = document.variables[token.name] ?: return@future null
                 return@future Either.forLeft(locs.mutations.map { Location(params.textDocument.uri, it) })
+            } else if (token is Token.Ident) {
+                val locs = document.functions[token.name] ?: return@future null
+                return@future Either.forLeft(locs.definitions.map { Location(params.textDocument.uri, it) })
             }
 
             return@future Either.forLeft(listOf())
