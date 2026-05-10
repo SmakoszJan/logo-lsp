@@ -38,12 +38,21 @@ sealed class Expr {
     }
     class Call(val procedure: Procedure, val params: List<Expr>, val trueParams: List<Expr>) : Expr() {
         override fun emitTokens(emit: (Span, String) -> Unit) {
-            emit(
-                procedure.token.span,
-                if (procedure.token is Token.Op) SemanticTokenTypes.Operator else SemanticTokenTypes.Function
-            )
-            for (param in params) {
-                param.emitTokens(emit)
+            if (procedure.token is Token.Op && trueParams.isNotEmpty()) {
+                // Switch back so that first operand is on the left
+                var emittedOp = false
+                for (param in params) {
+                    param.emitTokens(emit)
+                    if (!emittedOp && param !is Comment) {
+                        emit(procedure.token.span, SemanticTokenTypes.Operator)
+                        emittedOp = true
+                    }
+                }
+            } else {
+                emit(procedure.token.span, SemanticTokenTypes.Function)
+                for (param in params) {
+                    param.emitTokens(emit)
+                }
             }
         }
     }
