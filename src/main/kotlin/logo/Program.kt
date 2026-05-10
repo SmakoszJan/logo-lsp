@@ -11,27 +11,6 @@ interface Visitor {
     fun visitTo(expr: Expr.To) = Unit
 }
 
-enum class Primitive(val arity: Int?) {
-    Make(2),
-    Name(2),
-    To(null),
-    Define(2),
-    Add(2),
-    Sub(2),
-    Mul(2),
-    Div(2),
-    Mod(2),
-    Pow(2),
-    Equal(2),
-    Lt(2),
-    Gt(2),
-    Leq(2),
-    Geq(2)
-}
-
-private val OPERATORS = listOf("Add", "Sub", "Mul", "Div", "Mod", "Pow", "Equal", "Lt", "Gt", "Leq", "Geq")
-val PRIMITIVES = Primitive.entries.filter { it.name !in OPERATORS }.associateBy { it.name.lowercase() }
-
 sealed class Procedure(val token: Token) {
     class Prim(val prim: Primitive, token: Token) : Procedure(token)
     class User(token: Token) : Procedure(token)
@@ -229,7 +208,7 @@ private fun parseBlock(it: Iterator<Item>, breakOnEnd: Boolean): Pair<Block, Eit
                     is Token.Op.Percent -> Primitive.Mod
                     is Token.Op.Equal -> Primitive.Equal
                     is Token.Op.Gt -> Primitive.Gt
-                    is Token.Op.Lt -> Primitive.Lt
+                    is Token.Op.Lt -> Primitive.Lte
                     is Token.Op.Leq -> Primitive.Leq
                     is Token.Op.Geq -> Primitive.Geq
                 }
