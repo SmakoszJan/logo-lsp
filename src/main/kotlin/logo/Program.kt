@@ -162,6 +162,7 @@ private fun parseBlock(it: Iterator<Item>): Pair<Block, Token.CloseParen?> {
                     is Token.Op.Minus -> Primitive.Sub
                     is Token.Op.Asterisk -> Primitive.Mul
                     is Token.Op.Slash -> Primitive.Div
+                    is Token.Op.Pow -> Primitive.Pow
                     is Token.Op.Percent -> Primitive.Mod
                     is Token.Op.Equal -> Primitive.Equal
                     is Token.Op.Gt -> Primitive.Gt

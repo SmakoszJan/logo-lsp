@@ -61,6 +61,10 @@ sealed interface Token {
             constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
         }
 
+        data class Pow(override val span: Span) : Op {
+            constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
+        }
+
         data class Equal(override val span: Span) : Op {
             constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
         }
@@ -95,7 +99,7 @@ class SourceIterator(private val it: Iterator<Char>): Iterator<SourceChar> {
     val offset get() = _offset
     private var _pos: Position = Position(0, 0)
     private var slashSkipped = false
-    val pos get() = _pos
+    val pos get() = Position(_pos.line, _pos.character)
 
     fun tryPeek(): SourceChar? {
         if (peeked != null) return peeked
@@ -172,7 +176,7 @@ fun readIdentifier(it: SourceIterator): String {
         }
 
         it.next()
-        result.append(c.char)
+        if (c.char != null) result.append(c.char)
     }
 
     return result.toString().lowercase()
@@ -188,7 +192,7 @@ fun readStrLit(it: SourceIterator): String {
         }
 
         it.next()
-        result.append(c.char)
+        if (c.char != null) result.append(c.char)
     }
 
     return result.toString()
@@ -202,7 +206,7 @@ fun readComment(it: SourceIterator): String {
             break
         }
         it.next()
-        result.append(c.char)
+        if (c.char != null) result.append(c.char)
     }
 
     return result.toString()
@@ -221,13 +225,13 @@ fun lex(text: String): List<Token> {
             continue
         } else if (c.isDigit() || c.char == '.') {
             tokens += Token.Number( readNumber(it), Span(Range(pos, it.pos), it.offset - offset))
-        } else if (c.char !in BRACKETS && c.char !in OPERATORS && c.char !in INDICATORS) {
+        } else if (c.escaped || (c.char !in BRACKETS && c.char !in OPERATORS && c.char !in INDICATORS)) {
             tokens += Token.Ident(readIdentifier(it), Span(Range(pos, it.pos), it.offset - offset))
         } else {
             val pos = it.pos
             when (it.next().char) {
                 ';' -> tokens += Token.Comment(readComment(it), Span(Range(pos, it.pos), it.offset - offset))
-                ':' -> tokens += Token.Container(readStrLit(it), Span(Range(pos, it.pos), it.offset - offset))
+                ':' -> tokens += Token.Container(readIdentifier(it), Span(Range(pos, it.pos), it.offset - offset))
                 '"' -> tokens += Token.StrLit(readStrLit(it), Span(Range(pos, it.pos), it.offset - offset))
                 '[' -> tokens += Token.ListStart(pos)
                 ']' -> tokens += Token.ListEnd(pos)
@@ -239,10 +243,12 @@ fun lex(text: String): List<Token> {
                 '-' -> tokens += Token.Op.Minus(pos)
                 '*' -> tokens += Token.Op.Asterisk(pos)
                 '/' -> tokens += Token.Op.Slash(pos)
+                '^' -> tokens += Token.Op.Pow(pos)
                 '%' -> tokens += Token.Op.Percent(pos)
                 '=' -> tokens += Token.Op.Equal(pos)
                 '>' -> {
-                    if (it.tryPeek()?.char == '=') {
+                    val peeked = it.tryPeek()
+                    if (peeked?.char == '=' && !peeked.escaped) {
                         it.next()
                         tokens += Token.Op.Geq(Range(pos, it.pos))
                     } else {
@@ -250,7 +256,8 @@ fun lex(text: String): List<Token> {
                     }
                 }
                 '<' -> {
-                    if (it.tryPeek()?.char == '=') {
+                    val peeked = it.tryPeek()
+                    if (peeked?.char == '=' && !peeked.escaped) {
                         it.next()
                         tokens += Token.Op.Leq(Range(pos, it.pos))
                     } else {

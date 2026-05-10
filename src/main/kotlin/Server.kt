@@ -141,6 +141,9 @@ class LogoTextDocumentService(private val scope: CoroutineScope) : TextDocumentS
             val document = documents[params.textDocument.uri] ?: return@future null
             val token = document.getToken(params.position) ?: return@future null
 
+            System.err.println("Definition requested for $token at ${token.span.range.start}")
+            System.err.println("Document variables: ${document.variables.keys}")
+
             if (token is Token.Container) {
                 val locs = document.variables[token.name] ?: return@future null
                 return@future Either.forLeft(locs.mutations.map { Location(params.textDocument.uri, it) })
