@@ -3,6 +3,7 @@ package org.smakosz.logo_lsp.logo
 import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.Range
 import org.eclipse.lsp4j.SemanticTokenTypes
+import org.eclipse.lsp4j.jsonrpc.messages.Either
 
 interface Visitor {
     fun visitCall(expr: Expr.Call)
@@ -73,6 +74,29 @@ sealed interface Expr {
             content.accept(visitor)
         }
     }
+    data class To(
+        val token: Token.Ident,
+        val name: Token?,
+        val params: List<Expr>,
+        val body: Block,
+        val end: Token.Ident?
+    ) : Expr {
+        override val range: Range = token.span.range
+            .join(name?.span?.range)
+            .join(params.lastOrNull()?.range)
+            .join(body.range)
+            .join(end?.span?.range)
+
+        override fun emitTokens(emit: (Span, String) -> Unit) {
+            emit(token.span, SemanticTokenTypes.Keyword)
+            if (name != null) emit(name.span, SemanticTokenTypes.Function)
+            for (param in params) {
+                param.emitTokens { span, _ -> emit(span, SemanticTokenTypes.Parameter) }
+            }
+            body.emitTokens(emit)
+            if (end != null) emit(end.span, SemanticTokenTypes.Keyword)
+        }
+    }
     data class Call(val procedure: Procedure, val params: List<Expr>, val trueParams: List<Expr>) : Expr {
         override val range = procedure.token.span.range.join(params.lastOrNull()?.range)
         override fun emitTokens(emit: (Span, String) -> Unit) {
@@ -127,7 +151,7 @@ private data class Frame(
 private class BlockBuilder(
     val expressions: MutableList<Expr> = mutableListOf(),
     val frames: MutableList<Frame> = mutableListOf(),
-    var ending: Token.CloseParen? = null,
+    var ending: Either<Token.CloseParen, Token.Ident>? = null,
 ) {
     fun pushExpr(expr: Expr) {
         if (frames.isEmpty()) {
@@ -147,7 +171,7 @@ private class BlockBuilder(
     }
 }
 
-private fun parseBlock(it: Iterator<Item>): Pair<Block, Token.CloseParen?> {
+private fun parseBlock(it: Iterator<Item>, breakOnEnd: Boolean): Pair<Block, Either<Token.CloseParen, Token.Ident>?> {
     val builder = BlockBuilder()
 
     while (it.hasNext()) {
@@ -161,6 +185,28 @@ private fun parseBlock(it: Iterator<Item>): Pair<Block, Token.CloseParen?> {
                 builder.pushComment(Expr.Comment(item.token))
             }
             is Item.Call -> {
+                if (breakOnEnd && item.token.name == "end") {
+                    builder.ending = Either.forRight(item.token)
+                    break
+                }
+
+                if (item.token.name == "to") {
+                    // Next non-comment token is the name
+                    var next: Item? = null
+                    while (it.hasNext()) {
+                        next = it.next()
+                        if (next !is Item.Comment) break
+                    }
+                    val (content, ending) = parseBlock(it, true)
+                    val name = (next as? Item.Call)?.token
+                    val params = content.expressions.takeWhile {
+                        (it is Expr.Literal && it.item is Item.Container) || it is Expr.Comment
+                    }
+                    val body = Block(content.expressions.drop(params.size))
+
+                    builder.pushExpr(Expr.To(item.token, name, params, body, ending?.right))
+                }
+
                 builder.frames += PRIMITIVES[item.token.name]?.let {
                     Frame(it.arity, Procedure.Prim(it, item.token))
                 } ?: Frame(null, Procedure.User(item.token))
@@ -182,17 +228,17 @@ private fun parseBlock(it: Iterator<Item>): Pair<Block, Token.CloseParen?> {
                 builder.frames += Frame(prim.arity, Procedure.Prim(prim, item.token))
             }
             is Item.ImmediateList -> {
-                builder.pushExpr(Expr.ListExpr(item.start, parseBlock(item.items.iterator()).first, item.end))
+                builder.pushExpr(Expr.ListExpr(item.start, parseBlock(item.items.iterator(), false).first, item.end))
             }
             is Item.LazyList -> {
-                builder.pushExpr(Expr.ListExpr(item.start, parseBlock(item.items.iterator()).first, item.end))
+                builder.pushExpr(Expr.ListExpr(item.start, parseBlock(item.items.iterator(), false).first, item.end))
             }
             is Item.OpenParen -> {
-                val (block, paren) = parseBlock(it)
-                builder.pushExpr(Expr.Nested(item.token, block, paren))
+                val (block, paren) = parseBlock(it, false)
+                builder.pushExpr(Expr.Nested(item.token, block, paren?.left))
             }
             is Item.CloseParen -> {
-                builder.ending = item.token
+                builder.ending = Either.forLeft(item.token)
                 break
             }
         }
@@ -261,7 +307,7 @@ class Program(file: File) {
 
         items.addAll(lhs)
 
-        this.block = parseBlock(items.iterator()).first
+        this.block = parseBlock(items.iterator(), false).first
     }
 
     fun emitTokens(emit: (Span, String) -> Unit) {
