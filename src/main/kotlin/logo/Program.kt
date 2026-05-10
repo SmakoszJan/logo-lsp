@@ -2,6 +2,19 @@ package org.smakosz.logo_lsp.logo
 
 import org.eclipse.lsp4j.SemanticTokenTypes
 
+enum class Primitive(val arity: Int?) {
+    Make(2),
+    Name(2),
+    To(null)
+}
+
+val PRIMITIVES = Primitive.entries.associateBy { it.name.lowercase() }
+
+sealed class Procedure(val token: Token) {
+    class Prim(val prim: Primitive, token: Token) : Procedure(token)
+    class User(token: Token) : Procedure(token)
+}
+
 sealed class Expr {
     class Literal(val item: Item) : Expr() {
         override fun emitTokens(emit: (Span, String) -> Unit) {
@@ -23,11 +36,11 @@ sealed class Expr {
             if (end != null) emit(end.span, SemanticTokenTypes.Operator)
         }
     }
-    class Call(val procedure: Token, val params: List<Expr>) : Expr() {
+    class Call(val procedure: Procedure, val params: List<Expr>, val trueParams: List<Expr>) : Expr() {
         override fun emitTokens(emit: (Span, String) -> Unit) {
             emit(
-                procedure.span,
-                if (procedure is Token.Op) SemanticTokenTypes.Operator else SemanticTokenTypes.Function
+                procedure.token.span,
+                if (procedure.token is Token.Op) SemanticTokenTypes.Operator else SemanticTokenTypes.Function
             )
             for (param in params) {
                 param.emitTokens(emit)
@@ -43,7 +56,12 @@ sealed class Expr {
     abstract fun emitTokens(emit: (Span, String) -> Unit)
 }
 
-private data class Frame(val arity: Int?, val procedure: Token, val params: MutableList<Expr>)
+private data class Frame(
+    val arity: Int?,
+    val procedure: Procedure,
+    var accumulatedParams: Int = 0,
+    val params: MutableList<Expr> = mutableListOf(),
+)
 
 private fun parseBlock(it: Iterator<Item>): Pair<Block, Token.CloseParen?> {
     val expressions = mutableListOf<Expr>()
@@ -55,10 +73,12 @@ private fun parseBlock(it: Iterator<Item>): Pair<Block, Token.CloseParen?> {
         // Otherwise, it's a call. Push a frame
         when (val item = it.next()) {
             is Item.Word, is Item.Number, is Item.Container -> {
+                val expr = Expr.Literal(item)
                 if (frames.isEmpty()) {
-                    expressions += Expr.Literal(item)
+                    expressions += expr
                 } else {
-                    frames.last().params += Expr.Literal(item)
+                    frames.last().accumulatedParams++
+                    frames.last().params += expr
                 }
             }
             is Item.Comment -> {
@@ -69,37 +89,40 @@ private fun parseBlock(it: Iterator<Item>): Pair<Block, Token.CloseParen?> {
                 }
             }
             is Item.Call -> {
-                frames += Frame(null, item.token, mutableListOf())
+                frames += PRIMITIVES[item.token.name]?.let {
+                    Frame(it.arity, Procedure.Prim(it, item.token))
+                } ?: Frame(null, Procedure.User(item.token))
             }
             is Item.Op -> {
-                frames += Frame(null, item.token, mutableListOf())
+                // TODO: Handle operators
+                frames += Frame(null, Procedure.User(item.token))
             }
             is Item.ImmediateList -> {
+                val expr = Expr.ListExpr(item.start, parseBlock(item.items.iterator()).first, item.end)
                 if (frames.isEmpty()) {
-                    expressions +=
-                        Expr.ListExpr(item.start, parseBlock(item.items.iterator()).first, item.end)
+                    expressions += expr
                 } else {
-                    frames.last().params += Expr.ListExpr(
-                        item.start, parseBlock(item.items.iterator()).first, item.end
-                    )
+                    frames.last().params += expr
+                    frames.last().accumulatedParams++
                 }
             }
             is Item.LazyList -> {
+                val expr = Expr.ListExpr(item.start, parseBlock(item.items.iterator()).first, item.end)
                 if (frames.isEmpty()) {
-                    expressions +=
-                        Expr.ListExpr(item.start, parseBlock(item.items.iterator()).first, item.end)
+                    expressions += expr
                 } else {
-                    frames.last().params += Expr.ListExpr(
-                        item.start, parseBlock(item.items.iterator()).first, item.end
-                    )
+                    frames.last().params += expr
+                    frames.last().accumulatedParams++
                 }
             }
             is Item.OpenParen -> {
                 val (block, paren) = parseBlock(it)
+                val expr = Expr.Nested(item.token, block, paren)
                 if (frames.isEmpty()) {
-                    expressions += Expr.Nested(item.token, block, paren)
+                    expressions += expr
                 } else {
                     frames.last().params += Expr.Nested(item.token, block, paren)
+                    frames.last().accumulatedParams++
                 }
             }
             is Item.CloseParen -> {
@@ -107,15 +130,21 @@ private fun parseBlock(it: Iterator<Item>): Pair<Block, Token.CloseParen?> {
                 break
             }
         }
+
+        if (frames.isNotEmpty() && frames.last().accumulatedParams == frames.last().arity) {
+            val last = frames.removeLast()
+            expressions += Expr.Call(last.procedure, last.params, last.params.filter { it !is Expr.Comment })
+        }
     }
 
     if (frames.isNotEmpty()) {
         val last = frames.removeLast()
-        var expr = Expr.Call(last.procedure, last.params)
+        var expr = Expr.Call(last.procedure, last.params, last.params.filter { it !is Expr.Comment })
 
         while (frames.isNotEmpty()) {
-            frames.last().params += expr
-            expr = Expr.Call(frames.last().procedure, frames.removeLast().params)
+            val last = frames.last()
+            last.params += expr
+            expr = Expr.Call(frames.last().procedure, last.params, last.params.filter { it !is Expr.Comment })
         }
 
         expressions += expr

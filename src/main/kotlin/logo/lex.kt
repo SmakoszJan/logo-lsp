@@ -2,7 +2,6 @@ package org.smakosz.logo_lsp.logo
 
 import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.Range
-import java.util.Locale.getDefault
 
 data class Span(val range: Range, val length: Int)
 
@@ -127,7 +126,7 @@ fun readIdentifier(it: SourceIterator): String {
         result.append(c.char)
     }
 
-    return result.toString().lowercase(getDefault())
+    return result.toString().lowercase()
 }
 
 /** String literals are only broken by whitespace or brackets. */
