@@ -178,18 +178,28 @@ class Program(file: File) {
         // push every operator in front of its first operand.
         // This is to make parsing much easier.
         var items = mutableListOf<Item>()
-        var op = null as Item.Op?
+        var lhs = mutableListOf<Item>()
         for (item in file.items) {
-            if (item is Item.Op) {
-                op = item
-            } else {
-                if (op != null) {
-                    items.add(op)
-                    op = null
+            when (item) {
+                is Item.Comment -> {
+                    lhs += item
                 }
-                items.add(item)
+
+                is Item.Op -> {
+                    items += item
+                    items.addAll(lhs)
+                    lhs.clear()
+                }
+
+                else -> {
+                    items.addAll(lhs)
+                    lhs.clear()
+                    lhs += item
+                }
             }
         }
+
+        items.addAll(lhs)
 
         this.block = parseBlock(items.iterator()).first
     }
