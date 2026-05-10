@@ -27,7 +27,7 @@ class Document(text: String) {
         file.accept(object : Visitor {
             fun visitMake(expr: Expr.Call) {
                 if (expr.procedure !is Procedure.Prim) return
-                if (expr.procedure.prim != Primitive.Make) return
+                if (expr.procedure.prim != Primitive.Make && expr.procedure.prim != Primitive.LocalMake) return
                 if (expr.params.isEmpty()) return
                 val name = expr.params[0]
                 if (name !is Expr.Literal) return
