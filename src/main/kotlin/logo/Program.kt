@@ -68,17 +68,22 @@ sealed interface Expr {
         }
     }
     data class Call(val procedure: Procedure, val params: List<Expr>, val trueParams: List<Expr>) : Expr {
-        override val range = procedure.token.span.range.join(trueParams.lastOrNull()?.range)
+        override val range = procedure.token.span.range.join(params.lastOrNull()?.range)
         override fun emitTokens(emit: (Span, String) -> Unit) {
             if (procedure.token is Token.Op && trueParams.isNotEmpty()) {
                 // Switch back so that first operand is on the left
-                var emittedOp = false
+                var operandsEmitted = 0
                 for (param in params) {
-                    param.emitTokens(emit)
-                    if (!emittedOp && param !is Comment) {
-                        emit(procedure.token.span, SemanticTokenTypes.Operator)
-                        emittedOp = true
+                    if (param !is Comment) {
+                        if (++operandsEmitted == 2) {
+                            emit(procedure.token.span, SemanticTokenTypes.Operator)
+                        }
                     }
+                    param.emitTokens(emit)
+                }
+
+                if (operandsEmitted < 2) {
+                    emit(procedure.token.span, SemanticTokenTypes.Operator)
                 }
             } else {
                 emit(procedure.token.span, SemanticTokenTypes.Function)
@@ -110,33 +115,44 @@ private data class Frame(
     val params: MutableList<Expr> = mutableListOf(),
 )
 
+private class BlockBuilder(
+    val expressions: MutableList<Expr> = mutableListOf(),
+    val frames: MutableList<Frame> = mutableListOf(),
+    var ending: Token.CloseParen? = null,
+) {
+    fun pushExpr(expr: Expr) {
+        if (frames.isEmpty()) {
+            expressions += expr
+        } else {
+            frames.last().accumulatedParams++
+            frames.last().params += expr
+        }
+    }
+
+    fun pushComment(comment: Expr.Comment) {
+        if (frames.isEmpty()) {
+            expressions += comment
+        } else {
+            frames.last().params += comment
+        }
+    }
+}
+
 private fun parseBlock(it: Iterator<Item>): Pair<Block, Token.CloseParen?> {
-    val expressions = mutableListOf<Expr>()
-    val frames = mutableListOf<Frame>()
-    var ending = null as Token.CloseParen?
+    val builder = BlockBuilder()
 
     while (it.hasNext()) {
         // If a literal of some sort, push to the parameter stack.
         // Otherwise, it's a call. Push a frame
         when (val item = it.next()) {
             is Item.Word, is Item.Number, is Item.Container -> {
-                val expr = Expr.Literal(item)
-                if (frames.isEmpty()) {
-                    expressions += expr
-                } else {
-                    frames.last().accumulatedParams++
-                    frames.last().params += expr
-                }
+                builder.pushExpr(Expr.Literal(item))
             }
             is Item.Comment -> {
-                if (frames.isEmpty()) {
-                    expressions += Expr.Comment(item.token)
-                } else {
-                    frames.last().params += Expr.Comment(item.token)
-                }
+                builder.pushComment(Expr.Comment(item.token))
             }
             is Item.Call -> {
-                frames += PRIMITIVES[item.token.name]?.let {
+                builder.frames += PRIMITIVES[item.token.name]?.let {
                     Frame(it.arity, Procedure.Prim(it, item.token))
                 } ?: Frame(null, Procedure.User(item.token))
             }
@@ -153,62 +169,39 @@ private fun parseBlock(it: Iterator<Item>): Pair<Block, Token.CloseParen?> {
                     is Token.Op.Leq -> Primitive.Leq
                     is Token.Op.Geq -> Primitive.Geq
                 }
-                frames += Frame(prim.arity, Procedure.Prim(prim, item.token))
+                builder.frames += Frame(prim.arity, Procedure.Prim(prim, item.token))
             }
             is Item.ImmediateList -> {
-                val expr = Expr.ListExpr(item.start, parseBlock(item.items.iterator()).first, item.end)
-                if (frames.isEmpty()) {
-                    expressions += expr
-                } else {
-                    frames.last().params += expr
-                    frames.last().accumulatedParams++
-                }
+                builder.pushExpr(Expr.ListExpr(item.start, parseBlock(item.items.iterator()).first, item.end))
             }
             is Item.LazyList -> {
-                val expr = Expr.ListExpr(item.start, parseBlock(item.items.iterator()).first, item.end)
-                if (frames.isEmpty()) {
-                    expressions += expr
-                } else {
-                    frames.last().params += expr
-                    frames.last().accumulatedParams++
-                }
+                builder.pushExpr(Expr.ListExpr(item.start, parseBlock(item.items.iterator()).first, item.end))
             }
             is Item.OpenParen -> {
                 val (block, paren) = parseBlock(it)
-                val expr = Expr.Nested(item.token, block, paren)
-                if (frames.isEmpty()) {
-                    expressions += expr
-                } else {
-                    frames.last().params += Expr.Nested(item.token, block, paren)
-                    frames.last().accumulatedParams++
-                }
+                builder.pushExpr(Expr.Nested(item.token, block, paren))
             }
             is Item.CloseParen -> {
-                ending = item.token
+                builder.ending = item.token
                 break
             }
         }
 
-        if (frames.isNotEmpty() && frames.last().accumulatedParams == frames.last().arity) {
-            val last = frames.removeLast()
-            expressions += Expr.Call(last.procedure, last.params, last.params.filter { it !is Expr.Comment })
+        while (builder.frames.isNotEmpty() && builder.frames.last().accumulatedParams == builder.frames.last().arity) {
+            val last = builder.frames.removeLast()
+            builder.pushExpr(
+                Expr.Call(last.procedure, last.params, last.params.filter { it !is Expr.Comment })
+            )
         }
     }
-
-    if (frames.isNotEmpty()) {
-        val last = frames.removeLast()
-        var expr = Expr.Call(last.procedure, last.params, last.params.filter { it !is Expr.Comment })
-
-        while (frames.isNotEmpty()) {
-            val last = frames.last()
-            last.params += expr
-            expr = Expr.Call(frames.last().procedure, last.params, last.params.filter { it !is Expr.Comment })
-        }
-
-        expressions += expr
+    while (builder.frames.isNotEmpty()) {
+        val last = builder.frames.removeLast()
+        builder.pushExpr(
+            Expr.Call(last.procedure, last.params, last.params.filter { it !is Expr.Comment })
+        )
     }
 
-    return Block(expressions) to ending
+    return Block(builder.expressions) to builder.ending
 }
 
 class Block(val expressions: List<Expr>) {
