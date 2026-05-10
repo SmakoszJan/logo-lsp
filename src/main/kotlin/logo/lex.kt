@@ -12,6 +12,7 @@ sealed class Token(val span: Span) {
     class StrLit(val value: String, span: Span) : Token(span) {
         override fun toString() = "StrLit($value)"
     }
+    class Comment(val value: String, span: Span) : Token(span)
     class Container(val name: String, span: Span) : Token(span)
     class ListStart(pos: Position) : Token(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
     class ListEnd(pos: Position) : Token(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
@@ -90,7 +91,7 @@ class SourceIterator(private val it: Iterator<Char>): Iterator<SourceChar> {
 
 val BRACKETS = listOf('[', ']', '(', ')', '{', '}')
 val OPERATORS = listOf('+', '-', '*', '/', '%', '=', '<', '>', '^')
-val INDICATORS = listOf(':', '"')
+val INDICATORS = listOf(':', '"', ';')
 
 fun readNumber(it: SourceIterator): Double {
     val neg = it.peek().char == '-'
@@ -118,7 +119,7 @@ fun readIdentifier(it: SourceIterator): String {
     val result = StringBuilder()
     while (it.hasNext()) {
         val c = it.peek()
-        if (c.isWhitespace() || c.char in OPERATORS || c.char in BRACKETS) {
+        if (c.isWhitespace() || !c.escaped && (c.char in OPERATORS || c.char in BRACKETS || c.char == ';')) {
             break
         }
 
@@ -134,10 +135,24 @@ fun readStrLit(it: SourceIterator): String {
     val result = StringBuilder()
     while (it.hasNext()) {
         val c = it.peek()
-        if (c.isWhitespace() || c.char in BRACKETS) {
+        if (c.isWhitespace() || !c.escaped && (c.char in BRACKETS || c.char == ';')) {
             break
         }
 
+        it.next()
+        result.append(c.char)
+    }
+
+    return result.toString()
+}
+
+fun readComment(it: SourceIterator): String {
+    val result = StringBuilder()
+    while (it.hasNext()) {
+        val c = it.peek()
+        if (!c.escaped && c.char == '\n') {
+            break
+        }
         it.next()
         result.append(c.char)
     }
@@ -156,13 +171,14 @@ fun lex(text: String): List<Token> {
         if (c.isWhitespace()) {
             it.next()
             continue
-        } else if (c.isDigit() || c.char == '.' || c.char == '-') {
+        } else if (c.isDigit() || c.char == '.') {
             tokens += Token.Number( readNumber(it), Span(Range(pos, it.pos), it.offset - offset))
         } else if (c.char !in BRACKETS && c.char !in OPERATORS && c.char !in INDICATORS) {
             tokens += Token.Ident(readIdentifier(it), Span(Range(pos, it.pos), it.offset - offset))
         } else {
             val pos = it.pos
             when (it.next().char) {
+                ';' -> tokens += Token.Comment(readComment(it), Span(Range(pos, it.pos), it.offset - offset))
                 ':' -> tokens += Token.Container(readStrLit(it), Span(Range(pos, it.pos), it.offset - offset))
                 '"' -> tokens += Token.StrLit(readStrLit(it), Span(Range(pos, it.pos), it.offset - offset))
                 '[' -> tokens += Token.ListStart(pos)

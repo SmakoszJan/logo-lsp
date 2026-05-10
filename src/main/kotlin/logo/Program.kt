@@ -8,11 +8,11 @@ sealed class Expr {
             item.emitTokens(emit)
         }
     }
-    class ListExpr(val start: Token, val content: Block, val end: Token) : Expr() {
+    class ListExpr(val start: Token, val content: Block, val end: Token?) : Expr() {
         override fun emitTokens(emit: (Span, String) -> Unit) {
             emit(start.span, SemanticTokenTypes.Operator)
             content.emitTokens(emit)
-            emit(end.span, SemanticTokenTypes.Operator)
+            if (end != null) emit(end.span, SemanticTokenTypes.Operator)
         }
     }
     // Due to potentially erroneous scripts, the ending paren may not be present
@@ -32,6 +32,11 @@ sealed class Expr {
             for (param in params) {
                 param.emitTokens(emit)
             }
+        }
+    }
+    class Comment(val comment: Token) : Expr() {
+        override fun emitTokens(emit: (Span, String) -> Unit) {
+            emit(comment.span, SemanticTokenTypes.Comment)
         }
     }
 
@@ -54,6 +59,13 @@ private fun parseBlock(it: Iterator<Item>): Pair<Block, Token.CloseParen?> {
                     expressions += Expr.Literal(item)
                 } else {
                     frames.last().params += Expr.Literal(item)
+                }
+            }
+            is Item.Comment -> {
+                if (frames.isEmpty()) {
+                    expressions += Expr.Comment(item.token)
+                } else {
+                    frames.last().params += Expr.Comment(item.token)
                 }
             }
             is Item.Call -> {

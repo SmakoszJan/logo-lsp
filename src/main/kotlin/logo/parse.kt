@@ -10,6 +10,11 @@ sealed class Item {
             emit(token.span, SemanticTokenTypes.Variable)
         }
     }
+    data class Comment(val token: Token.Comment) : Item() {
+        override fun emitTokens(emit: (Span, String) -> Unit) {
+            emit(token.span, SemanticTokenTypes.Comment)
+        }
+    }
     data class Word(val token: Token.StrLit) : Item() {
         override fun emitTokens(emit: (Span, String) -> Unit) {
             emit(token.span, SemanticTokenTypes.String)
@@ -86,6 +91,7 @@ fun parse(tokens: Iterable<Token>, errors: MutableList<in LogoError.Parse>): Fil
     while (it.hasNext()) {
         when (val token = it.next()) {
             is Token.Container -> items += Item.Container(token)
+            is Token.Comment -> items += Item.Comment(token)
             is Token.StrLit -> items += Item.Word(token)
             is Token.Number -> items += Item.Number(token)
             is Token.Ident -> items += Item.Call(token)
