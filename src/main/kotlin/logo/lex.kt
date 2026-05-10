@@ -146,9 +146,6 @@ private val OPERATORS = listOf('+', '-', '*', '/', '%', '=', '<', '>', '^')
 private val INDICATORS = listOf(':', '"', ';')
 
 fun readNumber(it: SourceIterator): Double {
-    val neg = it.peek().char == '-'
-    if (neg) it.next()
-
     var result = 0.0
     var hasDecimal = false
     while (it.hasNext()) {
@@ -163,7 +160,7 @@ fun readNumber(it: SourceIterator): Double {
         it.next()
     }
 
-    return if (neg) -result else result
+    return result
 }
 
 /** Identifiers are broken by whitespace, brackets, and operators. */
@@ -214,6 +211,7 @@ fun readComment(it: SourceIterator): String {
 
 fun lex(text: String): List<Token> {
     val tokens = mutableListOf<Token>()
+    var wasWhitespace = true
 
     val it = SourceIterator(text.iterator())
     while (it.hasNext()) {
@@ -221,9 +219,10 @@ fun lex(text: String): List<Token> {
         val pos = it.pos
         val offset = it.offset
         if (c.isWhitespace()) {
+            wasWhitespace = true
             it.next()
             continue
-        } else if (c.isDigit() || c.char == '.') {
+        } else if (c.isDigit() || !c.escaped && c.char == '.') {
             tokens += Token.Number( readNumber(it), Span(Range(pos, it.pos), it.offset - offset))
         } else if (c.escaped || (c.char !in BRACKETS && c.char !in OPERATORS && c.char !in INDICATORS)) {
             tokens += Token.Ident(readIdentifier(it), Span(Range(pos, it.pos), it.offset - offset))
@@ -240,7 +239,13 @@ fun lex(text: String): List<Token> {
                 '(' -> tokens += Token.OpenParen(pos)
                 ')' -> tokens += Token.CloseParen(pos)
                 '+' -> tokens += Token.Op.Plus(pos)
-                '-' -> tokens += Token.Op.Minus(pos)
+                '-' -> {
+                    // This is a hack. The whole language is, though, so I don't feel bad
+                    if (!(it.tryPeek()?.isWhitespace() ?: true) && wasWhitespace) {
+                        tokens += Token.Number(0.0, Span(Range(pos, pos), 0))
+                    }
+                    tokens += Token.Op.Minus(pos)
+                }
                 '*' -> tokens += Token.Op.Asterisk(pos)
                 '/' -> tokens += Token.Op.Slash(pos)
                 '^' -> tokens += Token.Op.Pow(pos)
@@ -266,6 +271,8 @@ fun lex(text: String): List<Token> {
                 }
             }
         }
+
+        if (!c.isWhitespace()) wasWhitespace = false
     }
 
     return tokens

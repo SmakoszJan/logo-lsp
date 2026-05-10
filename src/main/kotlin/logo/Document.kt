@@ -114,6 +114,8 @@ class Document(text: String) {
             val token = tokens[mid]
             val range = token.span.range
 
+            // Technically, we can have a 0-length 0 before a minus. Fortunately, we don't have to care
+            // as the lookup in that case would fail anyway
             if (at.line < range.start.line || (at.line == range.start.line && at.character < range.start.character)) {
                 right = mid - 1
             } else if (at.line > range.end.line || (at.line == range.end.line && at.character > range.end.character)) {
