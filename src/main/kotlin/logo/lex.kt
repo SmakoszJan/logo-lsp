@@ -5,34 +5,83 @@ import org.eclipse.lsp4j.Range
 
 data class Span(val range: Range, val length: Int)
 
-sealed class Token(val span: Span) {
-    class Ident(val name: String, span: Span) : Token(span)
-    class Number(val value: Double, span: Span) : Token(span)
-    class StrLit(val value: String, span: Span) : Token(span) {
+sealed interface Token {
+    val span: Span
+
+    data class Ident(val name: String, override val span: Span) : Token
+    data class Number(val value: Double, override val span: Span) : Token
+    data class StrLit(val value: String, override val span: Span) : Token {
         override fun toString() = "StrLit($value)"
     }
-    class Comment(val value: String, span: Span) : Token(span)
-    class Container(val name: String, span: Span) : Token(span)
-    class ListStart(pos: Position) : Token(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
-    class ListEnd(pos: Position) : Token(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
-    class CurlyListStart(pos: Position) : Token(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
-    class CurlyListEnd(pos: Position) : Token(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
-    class OpenParen(pos: Position) : Token(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
-    class CloseParen(pos: Position) : Token(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
-    sealed class Op(span: Span) : Token(span) {
-        class Plus(pos: Position) : Op(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
-        class Minus(pos: Position) : Op(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
-        class Asterisk(pos: Position) : Op(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
-        class Slash(pos: Position) : Op(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
-        class Percent(pos: Position) : Op(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
-        class Equal(pos: Position) : Op(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
-        class Gt(pos: Position) : Op(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
-        class Lt(pos: Position) : Op(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
-        class Geq(range: Range) : Op(Span(range, 2))
-        class Leq(range: Range) : Op(Span(range, 2))
+
+    data class Comment(val value: String, override val span: Span) : Token
+    data class Container(val name: String, override val span: Span) : Token
+    data class ListStart(override val span: Span) : Token {
+        constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
+    }
+
+    data class ListEnd(override val span: Span) : Token {
+        constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
+    }
+
+    data class CurlyListStart(override val span: Span) : Token {
+        constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
+    }
+
+    data class CurlyListEnd(override val span: Span) : Token {
+        constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
+    }
+
+    data class OpenParen(override val span: Span) : Token {
+        constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
+    }
+
+    data class CloseParen(override val span: Span) : Token {
+        constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
+    }
+
+    sealed interface Op : Token {
+        data class Plus(override val span: Span) : Op {
+            constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
+        }
+
+        data class Minus(override val span: Span) : Op {
+            constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
+        }
+
+        data class Asterisk(override val span: Span) : Op {
+            constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
+        }
+
+        data class Slash(override val span: Span) : Op {
+            constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
+        }
+
+        data class Percent(override val span: Span) : Op {
+            constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
+        }
+
+        data class Equal(override val span: Span) : Op {
+            constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
+        }
+
+        data class Gt(override val span: Span) : Op {
+            constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
+        }
+
+        data class Lt(override val span: Span) : Op {
+            constructor(pos: Position) : this(Span(Range(pos, Position(pos.line, pos.character + 1)), 1))
+        }
+
+        data class Geq(override val span: Span) : Op {
+            constructor(range: Range) : this(Span(range, 2))
+        }
+
+        data class Leq(override val span: Span) : Op {
+            constructor(range: Range) : this(Span(range, 2))
+        }
     }
 }
-
 data class SourceChar(val char: Char?, val escaped: Boolean) {
     fun isDigit() = char != null && char.isDigit()
     fun isWhitespace() = !escaped && char != null && char.isWhitespace()
