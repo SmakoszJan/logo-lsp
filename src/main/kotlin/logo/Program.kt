@@ -2,6 +2,10 @@ package org.smakosz.logo_lsp.logo
 
 import org.eclipse.lsp4j.SemanticTokenTypes
 
+interface Visitor {
+    fun visitCall(expr: Expr.Call)
+}
+
 enum class Primitive(val arity: Int?) {
     Make(2),
     Name(2),
@@ -55,6 +59,10 @@ sealed class Expr {
                 }
             }
         }
+
+        override fun accept(visitor: Visitor) {
+            visitor.visitCall(this)
+        }
     }
     class Comment(val comment: Token) : Expr() {
         override fun emitTokens(emit: (Span, String) -> Unit) {
@@ -63,6 +71,7 @@ sealed class Expr {
     }
 
     abstract fun emitTokens(emit: (Span, String) -> Unit)
+    open fun accept(visitor: Visitor) = Unit
 }
 
 private data class Frame(
@@ -168,6 +177,12 @@ class Block(val expressions: List<Expr>) {
             expr.emitTokens(emit)
         }
     }
+
+    fun accept(visitor: Visitor) {
+        for (expr in expressions) {
+            expr.accept(visitor)
+        }
+    }
 }
 
 class Program(file: File) {
@@ -206,5 +221,9 @@ class Program(file: File) {
 
     fun emitTokens(emit: (Span, String) -> Unit) {
         block.emitTokens(emit)
+    }
+
+    fun accept(visitor: Visitor) {
+        block.accept(visitor)
     }
 }
