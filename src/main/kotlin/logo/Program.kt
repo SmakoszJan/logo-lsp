@@ -57,6 +57,9 @@ sealed interface Expr {
             content.emitTokens(emit)
             if (end != null) emit(end.span, SemanticTokenTypes.Operator)
         }
+        override fun accept(visitor: Visitor) {
+            content.accept(visitor)
+        }
     }
     // Due to potentially erroneous scripts, the ending paren may not be present
     data class Nested(val start: Token.OpenParen, val content: Block, val end: Token.CloseParen?) : Expr {
@@ -65,6 +68,9 @@ sealed interface Expr {
             emit(start.span, SemanticTokenTypes.Operator)
             content.emitTokens(emit)
             if (end != null) emit(end.span, SemanticTokenTypes.Operator)
+        }
+        override fun accept(visitor: Visitor) {
+            content.accept(visitor)
         }
     }
     data class Call(val procedure: Procedure, val params: List<Expr>, val trueParams: List<Expr>) : Expr {
@@ -95,6 +101,9 @@ sealed interface Expr {
 
         override fun accept(visitor: Visitor) {
             visitor.visitCall(this)
+            for (param in params) {
+                param.accept(visitor)
+            }
         }
     }
     data class Comment(val comment: Token) : Expr {

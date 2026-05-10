@@ -46,7 +46,7 @@ class Document(text: String) {
 
             if (at.line < range.start.line || (at.line == range.start.line && at.character < range.start.character)) {
                 right = mid - 1
-            } else if (at.line > range.end.line || (at.line == range.end.line && at.character >= range.end.character)) {
+            } else if (at.line > range.end.line || (at.line == range.end.line && at.character > range.end.character)) {
                 left = mid + 1
             } else {
                 return token
