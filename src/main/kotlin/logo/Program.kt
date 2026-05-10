@@ -9,10 +9,22 @@ interface Visitor {
 enum class Primitive(val arity: Int?) {
     Make(2),
     Name(2),
-    To(null)
+    To(null),
+    Add(2),
+    Sub(2),
+    Mul(2),
+    Div(2),
+    Mod(2),
+    Pow(2),
+    Equal(2),
+    Lt(2),
+    Gt(2),
+    Leq(2),
+    Geq(2)
 }
 
-val PRIMITIVES = Primitive.entries.associateBy { it.name.lowercase() }
+private val OPERATORS = listOf("Add", "Sub", "Mul", "Div", "Mod", "Pow", "Equal", "Lt", "Gt", "Leq", "Geq")
+val PRIMITIVES = Primitive.entries.filter { it.name !in OPERATORS }.associateBy { it.name.lowercase() }
 
 sealed class Procedure(val token: Token) {
     class Prim(val prim: Primitive, token: Token) : Procedure(token)
@@ -112,8 +124,19 @@ private fun parseBlock(it: Iterator<Item>): Pair<Block, Token.CloseParen?> {
                 } ?: Frame(null, Procedure.User(item.token))
             }
             is Item.Op -> {
-                // TODO: Handle operators
-                frames += Frame(null, Procedure.User(item.token))
+                val prim = when(item.token) {
+                    is Token.Op.Plus -> Primitive.Add
+                    is Token.Op.Minus -> Primitive.Sub
+                    is Token.Op.Asterisk -> Primitive.Mul
+                    is Token.Op.Slash -> Primitive.Div
+                    is Token.Op.Percent -> Primitive.Mod
+                    is Token.Op.Equal -> Primitive.Equal
+                    is Token.Op.Gt -> Primitive.Gt
+                    is Token.Op.Lt -> Primitive.Lt
+                    is Token.Op.Leq -> Primitive.Leq
+                    is Token.Op.Geq -> Primitive.Geq
+                }
+                frames += Frame(prim.arity, Procedure.Prim(prim, item.token))
             }
             is Item.ImmediateList -> {
                 val expr = Expr.ListExpr(item.start, parseBlock(item.items.iterator()).first, item.end)

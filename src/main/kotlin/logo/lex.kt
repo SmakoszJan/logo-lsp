@@ -88,9 +88,9 @@ class SourceIterator(private val it: Iterator<Char>): Iterator<SourceChar> {
     }
 }
 
-val BRACKETS = listOf('[', ']', '(', ')', '{', '}')
-val OPERATORS = listOf('+', '-', '*', '/', '%', '=', '<', '>', '^')
-val INDICATORS = listOf(':', '"', ';')
+private val BRACKETS = listOf('[', ']', '(', ')', '{', '}')
+private val OPERATORS = listOf('+', '-', '*', '/', '%', '=', '<', '>', '^')
+private val INDICATORS = listOf(':', '"', ';')
 
 fun readNumber(it: SourceIterator): Double {
     val neg = it.peek().char == '-'
