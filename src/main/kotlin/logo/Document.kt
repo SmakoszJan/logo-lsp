@@ -3,13 +3,15 @@ package org.smakosz.logo_lsp.logo
 import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.Range
 
-class Variable {
+private class VariableMut {
     val mutations = mutableListOf<Range>()
 }
+class Variable(val mutations: List<Range>)
 
-class Function {
+private class FunctionMut {
     val definitions = mutableListOf<Range>()
 }
+class Function(val definitions: List<Range>)
 
 class Document(text: String) {
     val variables: Map<String, Variable>
@@ -20,8 +22,8 @@ class Document(text: String) {
 
     init {
         val errors = mutableListOf<LogoError>()
-        val variables = mutableMapOf<String, Variable>()
-        val functions = mutableMapOf<String, Function>()
+        val variables = mutableMapOf<String, VariableMut>()
+        val functions = mutableMapOf<String, FunctionMut>()
 
         file = Program(parse(tokens, errors))
         file.accept(object : Visitor {
@@ -33,7 +35,7 @@ class Document(text: String) {
                 if (name !is Expr.Literal) return
                 if (name.item !is Item.Word) return
 
-                variables.getOrPut(name.item.token.value) { Variable() }.mutations.add(expr.range)
+                variables.getOrPut(name.item.token.value) { VariableMut() }.mutations.add(expr.range)
             }
 
             fun visitName(expr: Expr.Call) {
@@ -44,7 +46,7 @@ class Document(text: String) {
                 if (name !is Expr.Literal) return
                 if (name.item !is Item.Word) return
 
-                variables.getOrPut(name.item.token.value) { Variable() }.mutations.add(expr.range)
+                variables.getOrPut(name.item.token.value) { VariableMut() }.mutations.add(expr.range)
             }
 
             fun visitDefine(expr: Expr.Call) {
@@ -62,7 +64,7 @@ class Document(text: String) {
                     if (param !is Expr.Literal) continue
                     if (param.item !is Item.Call) continue
 
-                    variables.getOrPut(param.item.token.name) { Variable() }.mutations.add(expr.range)
+                    variables.getOrPut(param.item.token.name) { VariableMut() }.mutations.add(expr.range)
                 }
             }
 
@@ -77,7 +79,7 @@ class Document(text: String) {
                     if (param !is Expr.Literal) continue
                     if (param.item !is Item.Container) continue
 
-                    variables.getOrPut(param.item.token.name) { Variable() }.mutations.add(expr.range)
+                    variables.getOrPut(param.item.token.name) { VariableMut() }.mutations.add(expr.range)
                 }
             }
         })
@@ -85,7 +87,7 @@ class Document(text: String) {
             override fun visitTo(expr: Expr.To) {
                 if (expr.name == null) return
                 if (expr.name !is Token.Ident) return
-                functions.getOrPut(expr.name.name) { Function() }.definitions.add(expr.range)
+                functions.getOrPut(expr.name.name) { FunctionMut() }.definitions.add(expr.range)
             }
 
             override fun visitCall(expr: Expr.Call) {
@@ -96,13 +98,13 @@ class Document(text: String) {
                 if (name !is Expr.Literal) return
                 if (name.item !is Item.Word) return
 
-                functions.getOrPut(name.item.token.value) { Function() }.definitions.add(expr.range)
+                functions.getOrPut(name.item.token.value) { FunctionMut() }.definitions.add(expr.range)
             }
         })
 
         this.errors = errors
-        this.variables = variables
-        this.functions = functions
+        this.variables = variables.mapValues { Variable(it.value.mutations) }
+        this.functions = functions.mapValues { Function(it.value.definitions) }
     }
 
     fun getToken(at: Position): Token? {
