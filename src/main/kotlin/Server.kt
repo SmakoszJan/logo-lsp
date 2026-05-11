@@ -13,6 +13,7 @@ import org.eclipse.lsp4j.InitializeParams
 import org.eclipse.lsp4j.InitializeResult
 import org.eclipse.lsp4j.Location
 import org.eclipse.lsp4j.LocationLink
+import org.eclipse.lsp4j.MarkupKind
 import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.SemanticTokenModifiers
 import org.eclipse.lsp4j.SemanticTokenTypes
@@ -29,6 +30,7 @@ import org.eclipse.lsp4j.services.LanguageServer
 import org.eclipse.lsp4j.services.TextDocumentService
 import org.eclipse.lsp4j.services.WorkspaceService
 import org.smakosz.logo_lsp.logo.Document
+import org.smakosz.logo_lsp.logo.PRIMITIVES
 import org.smakosz.logo_lsp.logo.Token
 import java.util.concurrent.CompletableFuture
 import kotlin.system.exitProcess
@@ -36,10 +38,14 @@ import kotlin.system.exitProcess
 class LogoLanguageServer : LanguageServer
 {
     private val scope = CoroutineScope(Dispatchers.Default)
-    private val textDocumentService: TextDocumentService = LogoTextDocumentService(scope)
+    private val textDocumentService: LogoTextDocumentService = LogoTextDocumentService(scope)
 
     override fun initialize(params: InitializeParams): CompletableFuture<InitializeResult> {
         return scope.future { InitializeResult(ServerCapabilities().apply {
+            if (params.capabilities?.textDocument?.hover?.contentFormat?.isNotEmpty() == true) {
+                this@LogoLanguageServer.textDocumentService.preferredMarkupKind =
+                    params.capabilities.textDocument.hover.contentFormat[0]
+            }
             setTextDocumentSync(TextDocumentSyncOptions().apply {
                 openClose = true
                 change = TextDocumentSyncKind.Full
@@ -62,6 +68,7 @@ class LogoLanguageServer : LanguageServer
             )
 
             setDefinitionProvider(true)
+            setHoverProvider(true)
         }) }
     }
 
@@ -81,6 +88,7 @@ class LogoLanguageServer : LanguageServer
 
 class LogoTextDocumentService(private val scope: CoroutineScope) : TextDocumentService {
     private val documents = mutableMapOf<String, Document>()
+    var preferredMarkupKind = MarkupKind.MARKDOWN
 
     override fun didSave(params: DidSaveTextDocumentParams?) {}
 
@@ -154,6 +162,21 @@ class LogoTextDocumentService(private val scope: CoroutineScope) : TextDocumentS
             }
 
             return@future Either.forLeft(listOf())
+        }
+    }
+
+    override fun hover(params: org.eclipse.lsp4j.HoverParams): CompletableFuture<org.eclipse.lsp4j.Hover?> {
+        return scope.future {
+            val document = documents[params.textDocument.uri] ?: return@future null
+            val token = document.getToken(params.position) ?: return@future null
+            if (token !is Token.Ident) return@future null
+            val prim = PRIMITIVES[token.name] ?: return@future null
+
+            // We're providing Markdown even for text format, as it's good enough
+            return@future org.eclipse.lsp4j.Hover(org.eclipse.lsp4j.MarkupContent().apply {
+                kind = preferredMarkupKind
+                value = prim.docstring
+            }, token.span.range)
         }
     }
 }
